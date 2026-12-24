@@ -1,0 +1,284 @@
+# wxread-multi 多账号版（GitHub Actions 矩阵并行）
+
+基于 [findmover/wxread](https://github.com/findmover/wxread) 改造（仓库名 `wxread-multi`），在保留原单账号功能（本地 / Docker 环境变量模式）的基础上，新增**多账号集中配置 + 每个账号独立 Job 并行运行**。同时提供两个本地离线网页小工具，用来生成和配置多账号 JSON。
+
+> ⚠️ **风险提示**：本项目通过对微信读书网页接口的抓包与签名重放来增加阅读时长，属于非官方用法，可能违反用户协议，存在时长不计入、Cookie 失效或账号被风控的风险。请自行评估并承担使用后果，建议仅用于学习交流，并优先使用官方提供的阅读数据接口。
+
+---
+
+## 功能特性
+
+- **多账号集中配置**：所有账号写在一份 JSON 里，存进单个 GitHub Secret `WXREAD_ACCOUNTS_JSON`；新增 / 删除账号只改这份 JSON，不用在 GitHub 页面逐个填 Secret。
+- **defaults 继承**：`read_num`、`daily_target`、`pin_book`、`push` 可放在 `defaults` 共享，账号只写要覆盖的字段；`curl`、`api_key` 只能按账号配置。
+- **每账号独立 Runner 并行**：workflow 通过 `setup` Job 读取 Secret 生成动态矩阵，每个账号一个 Job（独立虚拟机与出口 IP），`fail-fast: false` 保证一个账号失败不影响其他账号；定时触发时每个 Job 随机延迟 0~10 分钟启动，避免同一秒齐发。
+- **失败推送带账号代号**：失败时推送内容带 `[a3]` 这样的代号；成功默认静默，只在 Actions 的 Job Summary 里记录结果；每个 Job 的日志与推送都做了脱敏，不会输出 Cookie、整份 JSON 或推送 Token。
+- **今日时长智能补差**：配置官方 Skill API Key 后查询今日已读，只补差额，每 5 轮校准一次；未配置时沿用 `read_num` 固定次数逻辑（与旧版一致）。
+- **固定书籍（可选）**：`pin_book: true` 时只读 curl 里的书；解析不到 `b/c` 或连续失败会报错并推送。
+- **Cookie 自动续期**：沿用原版 `renewal` 逻辑，每个账号独立维护自己的 Cookie，互不污染。
+- **本地小工具**：`tools/curl2accounts.html` 与 `tools/usage.html`，见下方专门介绍。
+
+---
+
+## 本地小工具（放在 `tools/` 目录）
+
+两个页面都是**纯静态单文件 HTML**，不联网、不上传任何数据，也不依赖 Python / Node 环境；直接下载到本地，用浏览器打开即可。
+
+| 文件 | 用途 |
+| --- | --- |
+| `tools/curl2accounts.html` | **curl → accounts.json 生成器**：把浏览器复制出来的多行 curl 自动合并为一行并完成 JSON 转义，按账号填写可选字段，实时预览并导出整份 JSON，同时显示体积占 GitHub 48 KB Secret 上限的比例 |
+| `tools/usage.html` | **详细使用教程**：从抓包、设置 defaults、添加账号、导出，到写入 GitHub Secret 的完整图文步骤，以及字段规则、推送说明和常见问题 |
+
+使用方式：
+
+1. 把 `tools/` 目录下的两个文件保存到本地同一目录（必须同目录，生成器右上角的“使用教程”才能跳转）。
+2. 用浏览器打开 `curl2accounts.html`（手机、电脑的布局均已适配）。
+3. 按 `usage.html` 的步骤抓取每个账号的 curl，粘贴进生成器 → 点“加入 accounts” → 复制或下载 `accounts.json`。
+4. 生成的 JSON 直接写入 GitHub Secret `WXREAD_ACCOUNTS_JSON`。
+
+> 网页里已经预填了推荐默认值：`read_num = 120`（约 1 小时）、`pin_book = false`，其余字段不设。工具会校验 curl 是否属于 `weread.qq.com/web/book/read`、账号代号格式、推送参数是否完整等。
+>
+> 🔒 **隐私**：curl 里包含 `wr_vid`、`wr_skey` 等登录凭证，页面只在本机浏览器内处理，不会发往任何服务器；但不要把含真实 curl 的截图、文件或 `accounts.json` 发到公开渠道。
+
+---
+
+## 多账号快速开始（GitHub Actions）
+
+### 0. 前提
+
+- 仓库已替换为本改造版本并推送到 GitHub。
+- 仓库设为 **Public**：公开仓库的标准 GitHub-hosted Runner 不计分钟费，7 个账号每天各跑 1 小时也能 0 成本运行；私有仓库免费额度仅 2,000 分钟/月，需要付费或自建 Runner。
+- 每个账号各自有一条有效的 `read` 接口 curl（建议各账号用独立浏览器配置/设备抓包，`pin_book: true` 时在目标书籍页面抓包）。
+- 可选：一个推送渠道的 Token（PushPlus / WxPusher / Telegram / ServerChan），用于接收失败提醒。
+
+### 1. 抓取每个账号的 curl
+
+对每个账号分别操作：
+
+1. 用该账号登录 [微信读书网页版](https://weread.qq.com/)，打开任意一本书（若要用 `pin_book: true`，打开想固定的那本书）。
+2. 按 `F12` 打开开发者工具 → **Network** → 过滤 `read`。
+3. 在阅读页翻页触发请求，找到 `POST https://weread.qq.com/web/book/read`。
+4. 右键该请求 → **Copy** → **Copy as cURL (bash)**（必须选 bash；不要选 cmd / PowerShell）。
+5. 把多行内容原样粘贴到生成器的 curl 输入框，不需要手动处理换行和引号转义。
+
+更详细的抓包说明和截图式步骤见 [`tools/usage.html`](tools/usage.html)。
+
+### 2. 生成 `accounts.json`
+
+用浏览器打开 `tools/curl2accounts.html`：
+
+1. 在页面最上方 **01 默认配置 defaults** 中确认默认值（已预填 `read_num=120`、`pin_book=false`）。
+2. 在 **02 添加账号** 中填账号代号（如 `a1`）、粘贴 curl，按需覆盖 `read_num`、`daily_target`、`pin_book`、`api_key`、`push`。
+3. 点 **加入 accounts**，代号自动顺延到下一个账号。
+4. 全部添加后，在右侧 **03 生成结果** 点 **复制 JSON** 或 **下载 accounts.json**。页面顶部会显示账号数与体积占 48 KB 的比例。
+
+JSON 结构与示例（除 `curl` 外全部可选）：
+
+```json
+{
+  "defaults": {
+    "read_num": 120,
+    "pin_book": false,
+    "push": { "method": "wxpusher", "token": "AT_xxxxxxxx" }
+  },
+  "accounts": {
+    "a1": {
+      "curl": "curl 'https://weread.qq.com/web/book/read' -H '...' --data-raw '{...}'"
+    },
+    "a2": {
+      "curl": "curl '...'",
+      "read_num": 120,
+      "daily_target": 60,
+      "pin_book": true,
+      "api_key": "wrk-xxxxxxxx",
+      "push": { "method": "telegram", "token": "123456:AAA", "chat_id": "12345678" }
+    },
+    "a3": {
+      "curl": "curl '...'",
+      "push": { "method": "none" }
+    }
+  }
+}
+```
+
+> `accounts.json` 含登录凭证，**不要提交到仓库**（`.gitignore` 已加入 `accounts.json`），本地留一份作为唯一真源。
+
+### 3. 字段与继承规则
+
+**继承顺序**：`账号字段 → defaults → 脚本内置默认值`。
+
+| 字段 | 必填 | 可放 defaults | 内置默认 | 说明 |
+| --- | --- | --- | --- | --- |
+| `curl` | **是** | 否 | 无 | 该账号的 `read` 请求。缺失 / 解析不到 cookie 时，仅该账号失败并告警，其他账号照常运行 |
+| `read_num` | 否 | 是 | `40` | 固定轮数，每轮约 30 秒（120 ≈ 60 分钟） |
+| `daily_target` | 否 | 是 | `0` | 今日目标分钟数；`0` / 缺省 = 不启用 |
+| `pin_book` | 否 | 是 | `false` | `true` = 只读 curl 里的书；`false` = 原随机书籍/章节逻辑 |
+| `api_key` | 否 | **否** | `""` | 官方 Skill API Key（`wrk-` 开头），仅账号级；误放 defaults 会被忽略并警告 |
+| `push` | 否 | 是 | 不推送 | 推送对象 `{ method, token, chat_id? }`；`{"method":"none"}` 显式关闭该账号推送 |
+
+**容错规则**：
+
+- 除 `curl` 外的数字/布尔字段缺失、为空串、为 `null` 或非法值时，按顺序继续向下一级取值并记 warning，不会让程序崩掉。
+- `push` 不写 / `null` / 空串 / `{}` → 继承 `defaults.push`；`{"method":"none"}` → 完全不推送且不继承；配置错误（method 不支持、缺 token、telegram 缺 `chat_id`）→ **在加载配置时就判为无效**，记 warning，该账号本次不发送任何推送。
+- 未知字段（如拼错的 `readnum`）、`defaults.api_key` 会记 warning 并忽略。
+- `accounts` 的 key 仅允许 1~20 位字母、数字、下划线（如 `a1`、`user_2`），它会出现在 Actions 的 Job 名和推送里，**不要用微信昵称**。
+
+**`read_num` / `daily_target` / `api_key` 的运行规则**（与原项目语义一致）：
+
+| 配置组合 | 实际行为 |
+| --- | --- |
+| `daily_target` 未设或为 `0` | 不看 `api_key`，按 `read_num` 轮执行；没有“时长封顶”，`read_num` 设多少就跑多少（注意 workflow 单 Job 上限 180 分钟） |
+| `daily_target > 0` 且该账号有 `api_key` | 查询今日已读，只补差额；每 5 轮重新校准，达标提前结束；此时 `read_num` 不参与；单次最多 240 轮（约 2 小时） |
+| `daily_target > 0`、有 `api_key`，但查询失败（Key 失效/过期/网络异常） | 记 warning 并发一条提醒推送，**本次降级为按 `read_num` 固定轮数继续阅读**，不再校准、不判断目标是否达标；其余账号不受影响 |
+| `daily_target > 0` 但没有 `api_key` | 记 warning，回退为 `read_num` 固定轮数，目标不生效 |
+| 只配 `api_key`，`daily_target` 为 0 | 不查询官方接口，行为与不配 `api_key` 完全一致 |
+| 三个都不配 | 使用内置默认 `read_num=40`（约 20 分钟），不推送 |
+
+**关于 `api_key` 有效期**：官方未规定固定到期时间，通常长期有效；但修改微信密码、触发安全保护、在设置页重置 Key / 撤销授权、或平台基于安全原因暂停时会失效。失效后，脚本在启动查询今日时长失败时会**降级按 `read_num` 执行本次阅读**，并推送一条带账号代号的 ⚠️ 提醒（日志里也会出现 warning），阅读不会中断；重新获取 Key 后替换 JSON 中对应账号的 `api_key` 即可恢复正常的目标补差逻辑。想靠 `daily_target` 精确控制时长，`api_key` 必须配置，否则目标不会生效。
+
+**`pin_book` 说明**：默认 `false` 走原随机书籍/章节逻辑；设为 `true` 后每次请求使用该账号 curl 里的 `b`、`c` 等字段。若 curl 解析不到 `b/c`，启动即报错推送；固定书目连续 3 次阅读失败也会报错推送。多账号建议每个号都设为 `true` 并各自绑定真实在读的书，避免所有账号都读同一本书。
+
+### 4. 写入 GitHub Secret
+
+**网页方式**：仓库 → **Settings → Secrets and variables → Actions → Repository secrets → New repository secret**
+
+- Name：`WXREAD_ACCOUNTS_JSON`
+- Secret：粘贴整份 `accounts.json` 内容
+
+**命令行方式**（避免粘贴出错）：
+
+```bash
+gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
+```
+
+注意：
+
+- Secret 保存后**无法回看**，只能整体覆盖更新；本地 `accounts.json` 请妥善保存。
+- 多账号版只读取 `WXREAD_ACCOUNTS_JSON`。旧版的单账号 Secrets（`WXREAD_CURL_BASH`、`WEREAD_API_KEY`、`PUSH_METHOD`、各推送 Token）与 Variables（`READ_NUM`、`DAILY_TARGET_MINUTES`、`PIN_BOOK`）不再被 workflow 使用，可以删除，避免以后混淆。
+- 体积上限：单条 Secret 为 48 KB。实测每个账号约 2.8 KB（主要来自 curl 中的 `x-wrpa-0` 和 cookie，**这两项不能删**），7 个账号约 20 KB、10 个约 29 KB、14 个约 40 KB，大约 15~16 个会接近上限；超过时可按实际情况减少无关请求头，或把 JSON 拆成 `WXREAD_ACCOUNTS_JSON_1`、`_2` 两个 Secret 并在 setup 阶段合并（需要自行扩展 workflow）。
+
+### 5. 启用 workflow 并验证
+
+1. Fork 或首次推送后，打开仓库 **Actions** 页面，启用 `wxread-multi` workflow（fork 仓库的定时任务默认不会自动启用；若出现提示，点 “I understand my workflows, go ahead and enable them”）。
+2. 点 **Run workflow**，在 `account` 输入框填 `a1` 只跑一个账号验证（填 `all` 或留空 = 全部账号）。
+3. 检查：
+   - 日志里只出现账号代号，不应出现 Cookie / 整份 JSON / 推送 Token；
+   - 运行结束后 Actions 的 Job Summary 会显示每个账号的成功 / 失败摘要；
+   - 微信读书里对应账号阅读时长增加；
+   - 故意配错一个账号（如删除 curl）时，该账号失败并推送 `[aX] ...`，其余账号照常完成。
+4. 验证通过后等待每天定时运行。手动在 Actions 页面点 **Re-run jobs** 也可以单独补跑某个账号。
+
+### 6. 运行机制与限制
+
+- **定时**：每天北京时间 01:07（workflow 里是 UTC `7 17 * * *`）；GitHub 定时触发在高峰期可能有几分钟到几十分钟延迟，属于正常现象。需要改时间时改 `.github/workflows/deploy.yml` 里的 cron（UTC = 北京时间 − 8 小时）。
+- **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出账号代号数组（全程不打印 Secret）；`run` Job 用 `fromJSON(...)` 生成矩阵，每个账号一个独立 Job。
+- **启动错峰**：定时触发时每个 Job 会在执行前随机 `sleep 0~600` 秒（`START_JITTER_SECONDS`），避免同一秒一起请求；手动触发不延迟。
+- **超时与失败隔离**：`fail-fast: false`，单账号失败不影响其他账号；`timeout-minutes: 180`，够 1 小时目标 + 最多 10 分钟延迟 + 收尾；GitHub 单 Job 硬上限为 6 小时。
+- **并发**：`concurrency` 使用 workflow 名分组且 `cancel-in-progress: false`，重叠触发会排队而不是互相取消。GitHub Free 账户最多同时运行 20 个 Job、单次 workflow 最多 256 个矩阵 Job，所以 7 个账号完全无压力。
+- **推送策略**：多账号模式下**成功默认静默，失败立即推送**（带 `[aN]` 前缀与错误原因）；推送重试已缩短为 2 次、间隔 5 秒，不会像原版（5 次 × 180~360 秒）那样把 Job 拖到超时；推送失败本身不影响任务退出码。
+- **推送配置**：`push.method` 支持 `pushplus`、`wxpusher`、`telegram`、`serverchan`、`none`。
+  - `pushplus` / `wxpusher` / `serverchan`：填 `token`（PushPlus token / WxPusher appToken 或 SPT / Server酱 SendKey）。
+  - `telegram`：额外填 `chat_id`。
+  - 所有账号可共用 `defaults.push` 一个渠道，失败消息里的 `[aN]` 用于区分账号；某个账号想不接收推送就写 `{"method":"none"}`。
+- **Keepalive**：保留 `keepalive` Job，防止公开仓库 60 天无活动导致定时任务被禁用。
+- **账号数量参考**：7 个左右最舒服；Secret 容量约 15~16 个；超过后需拆分 Secret 并接受多批排队。数量越多，风控关联与 Cookie 维护成本越高。
+
+### 7. 目录结构
+
+```text
+.
+├── config.py        # 配置模型：多账号 JSON 解析、defaults 继承、旧版环境变量加载
+├── reader.py        # 阅读核心：签名、请求、synckey 修复、时长补差
+├── runner.py        # 单账号执行编排：日志、失败通知、GitHub Step Summary
+├── run_account.py   # 多账号 CLI 入口（Actions 每个 Job 调用一个账号）
+├── main.py          # 旧版单账号入口（本地 / Docker 环境变量模式）
+├── push.py          # 推送（按账号配置创建 notifier，短重试）
+├── readdata.py      # 官方阅读统计接口查询
+├── log_utils.py     # 日志与进度输出
+├── scheduler.py     # 本地定时调度（旧版 Docker 使用）
+├── tools/
+│   ├── curl2accounts.html   # curl → accounts.json 生成器
+│   └── usage.html           # 工具使用教程 / 多账号配置说明
+├── .github/workflows/
+│   ├── deploy.yml           # 多账号矩阵 workflow
+│   └── docker-publish.yml   # 镜像构建（原样保留）
+├── Dockerfile
+├── docker-compose.yml
+└── .env.example
+```
+
+---
+
+## 本地与 Docker：旧版单账号模式（继续兼容）
+
+原有环境变量方式没有删除，适用于单个账号的本地 / 服务器 / Docker 部署。
+
+- 入口仍是 `python main.py`，会读取 `WXREAD_CURL_BASH`、`READ_NUM`、`DAILY_TARGET_MINUTES`、`PIN_BOOK`、`WEREAD_API_KEY`、`PUSH_METHOD` 及各推送 Token；也仍支持直接修改 `config.py` 里的 `headers` / `cookies` 模板。
+- Docker 的 `docker-compose.yml` 与 `.env.example` 用法不变。区别是 Dockerfile 现在会一起复制 `reader.py`、`runner.py`、`run_account.py` 等新模块，并移除了镜像里之前未启用、且缺少 cron 依赖的 cron 配置文件写入。
+- 旧版单账号模式下仍保留“成功也会推送”的行为（与原项目一致）；多账号 GitHub Actions 模式则成功静默、失败推送。
+- 本地想跑多账号也可以直接使用新入口（不经过 GitHub Actions）：
+
+```bash
+# 查看账号代号
+python run_account.py --accounts-file accounts.json --list
+
+# 只跑一个账号
+python run_account.py --accounts-file accounts.json --account a1
+
+# 依次跑全部账号（单个失败不中断，最后有失败则退出码为 1）
+python run_account.py --accounts-file accounts.json --all
+```
+
+> 注意：本地 `--all` 是**顺序执行**，每个账号会完整跑完再跑下一个；只有 GitHub Actions 的矩阵模式才是并行。`--jitter N` 可在启动前随机等待 0~N 秒。Docker 中若要跑多账号，可挂载 `accounts.json` 并通过 `command` 覆盖为 `python run_account.py ...`。
+
+---
+
+## 常见问题
+
+- **setup 失败：缺少 Secret / JSON 非法 / 账号不存在**
+  按错误提示检查 `WXREAD_ACCOUNTS_JSON` 是否已保存、是否为合法 JSON、手动输入 `account` 是否存在于 `accounts` 的 key 中。提示中不会输出 Secret 内容。
+- **某个账号失败会拖累其他账号吗？**
+  不会。矩阵设置 `fail-fast: false`，各账号是独立 Job，失败只影响该账号自己的 Job 状态与推送；Job Summary 会列出各账号结果。
+- **提示 `curl 中未解析到 cookie` 或运行时报 `-2012` / `-2013`**
+  说明 curl 复制不完整或登录态已失效。重新登录该账号网页版 → 抓取新的 `read` curl → 用生成器替换该账号节点 → 重新 `gh secret set` 更新 Secret。
+- **`daily_target` 配了，但阅读时长没有按目标停**
+  先看是否有“已降级为按 read_num 执行”的 ⚠️ 推送或日志 warning：这通常说明该账号的 `api_key` 已失效，本次只按 `read_num` 跑了（不会中途校准）；重新获取 Key 并更新 JSON 即可恢复。若从未配置 `api_key`，则按原项目语义只按 `read_num` 执行。
+- **配置了 `pin_book: true` 但启动报错**
+  curl 的 `--data-raw` 里没有 `b` / `c`，或抓包时不在目标书页面。回到那本书的阅读页重新翻页抓 `read` 请求。
+- **推送没收到 / 推送 Token 泄露风险**
+  先看日志里是否有 `push 配置无效` 或 `推送失败` 的 warning；检查 token、chat_id 或渠道设置。代码已避免在日志里输出完整推送 URL / Token；若你自己在别处（群聊、在线工具）粘贴过含 Token 或 Cookie 的内容，请重新生成 / 重置。
+- **为什么 Actions 里找不到单独的账号启动时间？**
+  当前采用单 cron 全量触发 + 每个 Job 随机延迟 0~10 分钟，新增账号只需改 JSON，不用改 workflow；如果确实需要让不同账号在早 / 晚不同时段启动，需要另行扩展 workflow 的时段槽位。
+
+---
+
+## 原项目说明（节选保留）
+
+这个脚本最初是为微信读书阅读挑战赛“保持天数、刷时长”编写的：作者偶尔忘记签到导致入场费打水漂，于是通过抓包和 JS 逆向实现了无需模拟器的自动化方案。
+
+**原版视频教程**：[Bilibili](https://www.bilibili.com/video/BV1kJ6gY3En3/)
+
+**官方 Skill API Key 获取**：微信读书 App「我 → 设置 → 微信读书 Skill」或 <https://weread.qq.com/r/weread-skills>，形如 `wrk-xxxx`。官方接口仅提供阅读数据查询，不提供上报阅读时长，刷时长仍依赖 curl 里的 Cookie。
+
+**固定书籍 / 换书**：多账号版默认由 `defaults.pin_book` 或账号字段控制（默认 `false` 随机书籍/章节，与原版一致）；设 `true` 后书籍完全来自该账号 curl 的请求 body，想换书就打开目标书重新抓一条 `read` 请求并更新 JSON。
+
+---
+
+## 附录：`read` 请求字段解释
+
+| 字段 | 示例值 | 解释 |
+| --- | --- | --- |
+| `appId` | `"wbxxxxxxxxxxxxxxxxxxxxxxxx"` | 应用 / 客户端标识符（多账号版会优先沿用各自 curl 里的值） |
+| `b` | `"ce032b305a9bc1ce0b0dd2a"` | 书籍或章节的唯一标识符 |
+| `c` | `"0723244023c072b030ba601"` | 内容的唯一标识符，可能是页面或具体段落 |
+| `ci` | `60` | 章节或部分的索引 |
+| `co` | `336` | 内容的具体位置或页码 |
+| `sm` | `"[插图]威慑纪元61年，执剑人在一棵巨树"` | 当前阅读的内容描述或摘要 |
+| `pr` | `65` | 页码或段落索引 |
+| `rt` | `88` | 阅读时长或阅读进度 |
+| `ts` | `1727580815581` | 时间戳（毫秒级） |
+| `rn` | `114` | 随机数或请求编号 |
+| `sg` | `"bfdf7de2..."` | 安全签名 |
+| `ct` | `1727580815` | 时间戳（秒级） |
+| `ps` | `"xxxxxxxx..."` | 用户标识符或会话标识符（多账号版优先沿用各自 curl 里的值） |
+| `pc` | `"xxxxxxxx..."` | 设备标识符或客户端标识符（多账号版优先沿用各自 curl 里的值） |
+| `s` | `"fadcb9de"` | 请求校验哈希 |

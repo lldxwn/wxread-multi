@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>使用教程 · curl → accounts.json 生成器</title>
+<style>
+  :root {
+    --bg: #f3f6fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafd;
+    --text: #101828;
+    --muted: #667085;
+    --border: #e4e9f2;
+    --border-strong: #d3dbe8;
+    --accent: #2563eb;
+    --accent-soft: #eaf2ff;
+    --code-bg: #f6f8fc;
+    --chip: #f2f5fb;
+    --warn: #b54708; --warn-bg: #fff6ed; --warn-border: #fedf89;
+    --err: #b42318; --err-bg: #fef3f2; --err-border: #fecdca;
+    --ok: #067647; --ok-bg: #ecfdf3; --ok-border: #abefc6;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 14px 36px -18px rgba(16, 24, 40, .18);
+    --glow-1: rgba(37, 99, 235, .09);
+    --glow-2: rgba(14, 165, 233, .07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0f17;
+      --panel: #111827;
+      --panel-2: #0e1522;
+      --text: #e7ecf3;
+      --muted: #94a3b8;
+      --border: #1f2a3c;
+      --border-strong: #2c3a50;
+      --accent: #6aa6ff;
+      --accent-soft: #16243c;
+      --code-bg: #0d1420;
+      --chip: #182234;
+      --warn: #fbbf24; --warn-bg: #2b2008; --warn-border: #5a430c;
+      --err: #f87171; --err-bg: #2d1414; --err-border: #5f2525;
+      --ok: #4ade80; --ok-bg: #0d2618; --ok-border: #1e5133;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 18px 40px -20px rgba(0, 0, 0, .6);
+      --glow-1: rgba(59, 130, 246, .14);
+      --glow-2: rgba(14, 165, 233, .07);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(1000px 400px at 12% -8%, var(--glow-1), transparent 60%),
+      radial-gradient(800px 340px at 95% 0%, var(--glow-2), transparent 55%);
+    background-attachment: fixed;
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14.5px;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .top {
+    position: sticky; top: 0; z-index: 20;
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topin {
+    max-width: 900px; margin: 0 auto;
+    padding: 10px 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .back {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 34px; padding: 0 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: var(--panel);
+    color: var(--text);
+    font-size: 13px; font-weight: 550;
+    text-decoration: none;
+  }
+  .back:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+  .top .tag {
+    font-size: 12px; color: var(--accent);
+    background: var(--accent-soft);
+    padding: 4px 10px; border-radius: 999px;
+    font-weight: 550;
+  }
+
+  .doc { max-width: 900px; margin: 0 auto; padding: 28px 20px 80px; }
+  .hero { margin-bottom: 24px; }
+  .hero h1 { font-size: 28px; line-height: 1.3; margin: 0 0 8px; letter-spacing: -.02em; }
+  .hero .lead { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+  .toc {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin: 20px 0 28px;
+    box-shadow: var(--shadow);
+  }
+  .toc h2 { margin: 0 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .toc ol {
+    margin: 0; padding: 0;
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 18px;
+    counter-reset: toc;
+  }
+  .toc li { counter-increment: toc; min-width: 0; }
+  .toc li a {
+    display: flex; align-items: baseline; gap: 8px;
+    font-size: 13.5px;
+    color: var(--text);
+    padding: 4px 0;
+  }
+  .toc li a::before {
+    content: counter(toc, decimal-leading-zero);
+    font-size: 11px; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+  .toc li a:hover { color: var(--accent); text-decoration: none; }
+
+  section.card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px 24px 24px;
+    margin-top: 18px;
+    box-shadow: var(--shadow);
+    scroll-margin-top: 70px;
+  }
+  section.card h2 {
+    display: flex; align-items: center; gap: 10px;
+    margin: 0 0 14px;
+    font-size: 18px; line-height: 1.4;
+    letter-spacing: -.01em;
+  }
+  .num {
+    flex: none;
+    display: inline-grid; place-items: center;
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12.5px; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  section.card h3 {
+    margin: 22px 0 8px;
+    font-size: 15px;
+    font-weight: 650;
+  }
+  section.card h3:first-of-type { margin-top: 6px; }
+  p { margin: 9px 0; }
+  ul, ol { margin: 9px 0; padding-left: 22px; }
+  li { margin: 5px 0; }
+  li::marker { color: var(--muted); }
+
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12.5px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+    word-break: break-word;
+  }
+  pre {
+    margin: 12px 0;
+    padding: 14px 16px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12.5px;
+    line-height: 1.65;
+    -webkit-overflow-scrolling: touch;
+  }
+  pre code { background: transparent; border: none; padding: 0; font-size: inherit; word-break: normal; }
+
+  .callout {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    margin: 14px 0;
+    font-size: 13.5px;
+  }
+  .callout strong { font-weight: 650; }
+  .callout.info { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .callout.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+  .callout.danger { background: var(--err-bg); border-color: var(--err-border); color: var(--err); }
+  .callout.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+  .callout p { margin: 4px 0; }
+
+  .tw {
+    margin: 12px 0;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel);
+    -webkit-overflow-scrolling: touch;
+  }
+  table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 13.5px; }
+  th, td {
+    padding: 10px 12px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--border);
+  }
+  tr:last-child td { border-bottom: none; }
+  th {
+    background: var(--panel-2);
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  td code { white-space: nowrap; }
+  .scroll-hint { display: none; font-size: 11.5px; color: var(--muted); margin: -6px 0 10px; }
+
+  .steps { counter-reset: st; list-style: none; padding: 0; margin: 12px 0; }
+  .steps > li {
+    position: relative;
+    padding-left: 38px;
+    margin: 10px 0;
+    counter-increment: st;
+  }
+  .steps > li::before {
+    content: counter(st);
+    position: absolute; left: 0; top: 1px;
+    width: 25px; height: 25px;
+    display: grid; place-items: center;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12px; font-weight: 700;
+    line-height: 1;
+  }
+  .kbd {
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-2);
+    box-shadow: 0 1px 0 var(--border-strong);
+    white-space: nowrap;
+  }
+
+  .faq details {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel-2);
+    margin: 10px 0;
+    overflow: hidden;
+  }
+  .faq summary {
+    cursor: pointer;
+    padding: 12px 14px;
+    font-weight: 600;
+    font-size: 14px;
+    list-style: none;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after {
+    content: "+";
+    color: var(--muted);
+    font-size: 18px;
+    font-weight: 400;
+    line-height: 1;
+    flex: none;
+  }
+  .faq details[open] summary::after { content: "−"; }
+  .faq .body { padding: 0 14px 13px; font-size: 13.5px; color: var(--text); border-top: 1px solid var(--border); padding-top: 11px; }
+  .faq .body p:last-child { margin-bottom: 0; }
+
+  footer.docfoot {
+    margin-top: 26px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  footer.docfoot a { font-weight: 550; }
+
+  @media (max-width: 600px) {
+    body { font-size: 14px; }
+    .topin { padding: 9px 12px; }
+    .doc { padding: 20px 12px 60px; }
+    .hero h1 { font-size: 22px; }
+    .toc { padding: 14px 14px; border-radius: 12px; }
+    .toc ol { grid-template-columns: 1fr; gap: 2px; }
+    section.card { padding: 17px 15px 19px; border-radius: 14px; }
+    section.card h2 { font-size: 16px; gap: 8px; }
+    .scroll-hint { display: block; }
+    pre { padding: 12px 12px; font-size: 12px; }
+    th, td { padding: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="topin">
+    <a class="back" href="curl2accounts.html">← 返回生成器</a>
+    <span class="tag">使用教程</span>
+  </div>
+</header>
+
+<main class="doc">
+  <div class="hero">
+    <h1>curl → accounts.json 使用教程</h1>
+    <p class="lead">从抓取每个账号的 curl，到填好 defaults、添加账号、生成 JSON，再到写入 GitHub Secret 的完整流程。</p>
+  </div>
+
+  <div class="callout info">
+    <p><strong>这个工具做什么：</strong>把浏览器复制出来的多行 curl（带续行符、单引号、双引号）自动合并并正确转义，再按账号组装成一份可直接放入 GitHub Secret 的 <code>accounts.json</code>。</p>
+    <p><strong>隐私：</strong>页面完全在你的浏览器里运行，不联网、不上传任何内容。它需要和 <code>curl2accounts.html</code> 放在同一个文件夹里，才能互相跳转。</p>
+  </div>
+
+  <nav class="toc" aria-label="目录">
+    <h2>目录</h2>
+    <ol>
+      <li><a href="#s1">使用前准备</a></li>
+      <li><a href="#s2">抓取每个账号的 curl</a></li>
+      <li><a href="#s3">设置默认配置 defaults</a></li>
+      <li><a href="#s4">添加账号</a></li>
+      <li><a href="#s5">导出与校验 JSON</a></li>
+      <li><a href="#s6">写入 GitHub Secret</a></li>
+      <li><a href="#s7">字段与运行规则</a></li>
+      <li><a href="#s8">推送配置</a></li>
+      <li><a href="#s9">常见问题</a></li>
+      <li><a href="#s10">安全提醒</a></li>
+    </ol>
+  </nav>
+
+  <!-- 1 -->
+  <section class="card" id="s1">
+    <h2><span class="num">01</span>使用前准备</h2>
+    <p>开始前请确认三件事：</p>
+    <ul>
+      <li><strong>仓库已切换为多账号版本</strong>：能读取 Secret <code>WXREAD_ACCOUNTS_JSON</code> 的改造版代码与 workflow 已推到你的 GitHub 仓库，且仓库已设为 <strong>Public</strong>（方案 A 的免费前提）。</li>
+      <li><strong>每个账号各有一条自己的 curl</strong>：在各自登录状态下抓取，不要多个账号共用一条。</li>
+      <li><strong>推送渠道（可选）</strong>：准备一个 PushPlus / WxPusher / Server酱 / Telegram 的 token；不推送也可以，工具里留空即可。</li>
+    </ul>
+    <div class="callout warn">
+      <p>不要把多个账号的 curl 混在同一条里，也不要把 A 账号的 cookie 用到 B 账号。每条 curl 的 cookie 就代表那个账号的登录状态。</p>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="card" id="s2">
+    <h2><span class="num">02</span>抓取每个账号的 curl</h2>
+    <p>对每个要加入的账号，分别做一遍下面的操作（建议每个账号用各自独立的浏览器 / 配置文件，避免 headers 完全相同）：</p>
+    <ol class="steps">
+      <li>用该账号登录微信读书网页版 <code>weread.qq.com</code>，打开任意一本书进入阅读页；如果你打算用 <code>pin_book = true</code>，就打开想固定的那本书。</li>
+      <li>按 <span class="kbd">F12</span>（Mac 可 <span class="kbd">⌘ + ⌥ + I</span>）打开开发者工具，切到 <strong>Network</strong> 面板，在过滤框输入 <code>read</code>。</li>
+      <li>在阅读页点击“下一页”或翻页，触发一次请求。</li>
+      <li>在列表中找到 <code>POST https://weread.qq.com/web/book/read</code> 这一条并点选它。</li>
+      <li>右键该请求 → <strong>Copy</strong> → <strong>Copy as cURL (bash)</strong>（必须选 bash，不要选 cmd / PowerShell，也不要用“Copy as fetch”）。</li>
+      <li>把复制到的这段多行文本原样保存，或直接粘贴到生成器的 curl 框里。</li>
+    </ol>
+    <div class="callout info">
+      <p><strong>怎么确认抓对了：</strong>复制的内容里应包含 <code>weread.qq.com/web/book/read</code>、<code>-H 'cookie: ...'</code>（或 <code>-b '...'</code>）以及 <code>--data-raw '{...}'</code>，且 body 里通常有 <code>"b"</code>、<code>"c"</code> 字段。</p>
+    </div>
+    <p><strong>不需要手动处理格式：</strong>多行、续行符 <code>\</code>、引号转义全部交给工具。你只管原样粘贴。</p>
+  </section>
+
+  <!-- 3 -->
+  <section class="card" id="s3">
+    <h2><span class="num">03</span>设置默认配置 defaults</h2>
+    <p>生成器把 <strong>defaults 放在最前面</strong>，因为它是所有账号共享的底座。账号里没填的字段会继承这里；这里也没填的，运行时使用脚本内置默认值。</p>
+
+    <h3>继承顺序</h3>
+    <pre><code>账号自己的字段  →  defaults  →  脚本内置默认值</code></pre>
+    <p><strong>能放进 defaults 的只有 4 个字段：</strong><code>read_num</code>、<code>daily_target</code>、<code>pin_book</code>、<code>push</code>。<code>curl</code> 和 <code>api_key</code> 绑定具体账号，不能放进 defaults。</p>
+
+    <h3>工具预填的推荐默认值</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>字段</th><th>预填值</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>read_num</code></td><td><code>120</code></td><td>每轮约 30 秒，120 轮 ≈ 60 分钟，正好对应每日 1 小时</td></tr>
+          <tr><td><code>pin_book</code></td><td><code>false</code></td><td>走脚本原有的随机书籍逻辑</td></tr>
+          <tr><td><code>daily_target</code></td><td>不填</td><td>不启用每日目标；需要时再填（分钟）</td></tr>
+          <tr><td><code>push</code></td><td>不设</td><td>不推送；要推送再选方式和填 token</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>右上角的 <strong>恢复推荐默认</strong> 可以一键回到上表状态：<code>read_num=120</code>、<code>pin_book=false</code>，其余清空。</p>
+
+    <div class="callout info">
+      <p><strong>关于脚本内置默认值：</strong>若 defaults 和账号里都没写，脚本按原项目默认执行——<code>read_num=40</code>、<code>daily_target=0</code>、<code>pin_book=false</code>、不推送。工具预填 <code>120</code> 只是方便你按 1 小时来用，并非代码写死。</p>
+    </div>
+    <p>修改 defaults 后，<strong>之前已加入的账号也会跟着变</strong>（因为账号节点只保存显式填写过的字段，其余字段在运行时继承 defaults）。所以通常先把 defaults 调好，再逐个添加账号。</p>
+
+    <h3>默认推送（可选）</h3>
+    <p>选择推送方式并填 token，所有未单独设置推送的账号都会推到这个渠道。选择 <code>telegram</code> 时会多出 <code>chat_id</code> 输入框。不设表示默认不推送。</p>
+  </section>
+
+  <!-- 4 -->
+  <section class="card" id="s4">
+    <h2><span class="num">04</span>添加账号</h2>
+    <p>在“添加账号”区填好下面内容，点 <strong>加入 accounts</strong>。加入后账号级表单会自动清空，代号自动顺延到下一个（a1 → a2 → a3…）。</p>
+
+    <h3>必填</h3>
+    <ul>
+      <li><strong>账号代号</strong>：1~20 位字母、数字、下划线，例如 <code>a1</code>。它同时是 JSON 的 key、Actions 的 job 名和推送里的标识，<strong>不要写微信昵称</strong>。</li>
+      <li><strong>curl</strong>：第 02 步复制的内容，多行原样粘贴即可。工具会自动去掉行尾 <code>\</code>、合并成一行并做好 JSON 转义；还会检查是否是 <code>read</code> 接口。</li>
+    </ul>
+
+    <h3>可选（留空即继承 defaults）</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>字段</th><th>填了以后的效果</th></tr></thead>
+        <tbody>
+          <tr><td><code>read_num</code></td><td>覆盖 defaults 的轮数。每轮约 30 秒，120 ≈ 60 分钟</td></tr>
+          <tr><td><code>daily_target</code></td><td>覆盖 defaults 的每日目标（分钟）。<strong>必须该账号同时有 api_key 才会生效</strong>，否则按原项目语义只按 read_num 执行</td></tr>
+          <tr><td><code>pin_book</code></td><td><code>true</code> = 固定只读 curl 里的那本书（要求 curl 的 body 里有 <code>b</code>、<code>c</code>）；<code>false</code> = 随机书籍</td></tr>
+          <tr><td><code>api_key</code></td><td>官方 Skill API Key（<code>wrk-</code> 开头），仅作用于该账号，只能在这里填，不能放 defaults</td></tr>
+          <tr><td><code>push</code></td><td>单独指定该账号的推送渠道；选 <code>none</code> 表示该账号<strong>完全不推送</strong>（也不会继承 defaults.push）；留空则继承 defaults</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>加入时的自动检查</h3>
+    <ul>
+      <li>代号重复、代号格式不对、curl 为空、找不到 <code>read</code> 接口 → 阻止加入并提示。</li>
+      <li><code>pin_book = true</code> 但 curl 里找不到 <code>"b"</code> / <code>"c"</code> → 允许加入但给出警告（脚本运行时也会报错）。</li>
+      <li>填了 <code>daily_target</code> 却没填 <code>api_key</code> → 允许加入但提醒目标不会生效。</li>
+      <li>推送选了方式却没填 token（telegram 缺 <code>chat_id</code>）→ 阻止加入，避免生成无效配置。</li>
+    </ul>
+  </section>
+
+  <!-- 5 -->
+  <section class="card" id="s5">
+    <h2><span class="num">05</span>导出与校验 JSON</h2>
+    <p>右侧“生成结果”实时显示整份 JSON，顶部会统计账号数、字节数和占 GitHub 单条 Secret 上限（48 KB）的比例。</p>
+    <ul>
+      <li><strong>复制 JSON</strong>：把整份 JSON 复制到剪贴板，直接贴进 GitHub Secret。</li>
+      <li><strong>下载 accounts.json</strong>：下载文件保存到本地，便于留档或用命令行写入。</li>
+      <li><strong>清空全部账号</strong>：只清空账号，defaults 保留。</li>
+    </ul>
+
+    <h3>结构长什么样</h3>
+    <pre><code>{
+  "defaults": {
+    "read_num": 120,
+    "pin_book": false
+  },
+  "accounts": {
+    "a1": {
+      "curl": "curl 'https://weread.qq.com/web/book/read' -H '...' --data-raw '{...}'"
+    },
+    "a2": {
+      "curl": "curl '...'",
+      "read_num": 60,
+      "api_key": "wrk-xxxxxxxx",
+      "push": { "method": "none" }
+    }
+  }
+}</code></pre>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>账号数</th><th>整份体积（约）</th><th>占 48 KB</th></tr></thead>
+        <tbody>
+          <tr><td>7 个</td><td>20 KB</td><td>41%</td></tr>
+          <tr><td>10 个</td><td>29 KB</td><td>59%</td></tr>
+          <tr><td>14 个</td><td>40 KB</td><td>82%</td></tr>
+          <tr><td>15~16 个</td><td>43~46 KB</td><td>接近上限</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>体积主要来自 curl 里的 <code>x-wrpa-0</code> 和 cookie，这两项<strong>不能删</strong>。如果超过上限，可以按改造方案的约定把 JSON 拆成 <code>WXREAD_ACCOUNTS_JSON_1</code>、<code>WXREAD_ACCOUNTS_JSON_2</code> 分片 Secret。</p>
+    <div class="callout info">
+      <p>若想手动编辑 JSON 校验语法：<code>python3 -m json.tool accounts.json &gt; /dev/null</code>。JSON 不能写注释，也不要留尾随逗号。</p>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="card" id="s6">
+    <h2><span class="num">06</span>写入 GitHub Secret</h2>
+
+    <h3>方式 A：网页操作（推荐给手动维护）</h3>
+    <ol class="steps">
+      <li>打开你的仓库，进入 <strong>Settings → Secrets and variables → Actions</strong>。</li>
+      <li>在 <strong>Repository secrets</strong> 区域点击 <strong>New repository secret</strong>。</li>
+      <li>Name 填 <code>WXREAD_ACCOUNTS_JSON</code>，Secret 粘贴第 05 步得到的整份 JSON。</li>
+      <li>点 <strong>Add secret</strong> 保存。同一名称再次保存即覆盖更新。</li>
+    </ol>
+
+    <h3>方式 B：命令行（推荐，避免粘贴出错）</h3>
+    <pre><code>gh secret set WXREAD_ACCOUNTS_JSON --repo &lt;owner&gt;/&lt;repo&gt; &lt; accounts.json</code></pre>
+
+    <div class="callout warn">
+      <p><strong>Secret 保存后无法回看</strong>，页面只显示“更新”。请务必将 <code>accounts.json</code> 留在本地作为唯一真源（若放在仓库目录内，必须加入 <code>.gitignore</code>，绝不能提交）。以后改动先改本地文件，再重新执行上面的命令或网页覆盖。</p>
+    </div>
+
+    <h3>清理旧配置 &amp; 首次验证</h3>
+    <ul>
+      <li>多账号版本不再读取单账号的旧配置，可以把旧的 Secrets（<code>WXREAD_CURL_BASH</code>、<code>WEREAD_API_KEY</code>、<code>PUSH_*</code> 等）和 Variables（<code>READ_NUM</code>、<code>DAILY_TARGET_MINUTES</code>、<code>PIN_BOOK</code>）删掉，避免混淆。</li>
+      <li>进 <strong>Actions</strong> 选中对应 workflow → <strong>Run workflow</strong>，先只跑 <code>a1</code> 验证；日志里只应出现账号代号，不应出现 cookie 或整份 JSON。</li>
+      <li>若仓库是 fork 来的，首次需要在 Actions 页面点击启用 workflow，定时任务才会生效。</li>
+      <li>确认微信读书里的阅读时长确实增加，再开启全量账号。</li>
+    </ul>
+  </section>
+
+  <!-- 7 -->
+  <section class="card" id="s7">
+    <h2><span class="num">07</span>字段与运行规则</h2>
+    <div class="tw">
+      <table>
+        <thead><tr><th>字段</th><th>必填</th><th>可继承 defaults</th><th>脚本内置默认</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>curl</code></td><td>是</td><td>否</td><td>无</td><td>该账号的 read 请求，含 cookie、headers、b/c；缺失则该账号失败并告警，不影响其他账号</td></tr>
+          <tr><td><code>read_num</code></td><td>否</td><td>是</td><td><code>40</code></td><td>固定轮数，每轮约 30 秒</td></tr>
+          <tr><td><code>daily_target</code></td><td>否</td><td>是</td><td><code>0</code></td><td>每日目标分钟数；0 或缺省 = 不启用</td></tr>
+          <tr><td><code>pin_book</code></td><td>否</td><td>是</td><td><code>false</code></td><td>true 只读 curl 里的书；false 走随机书籍逻辑</td></tr>
+          <tr><td><code>api_key</code></td><td>否</td><td>否</td><td><code>""</code></td><td>官方 Skill API Key（<code>wrk-</code> 开头），仅账号级</td></tr>
+          <tr><td><code>push</code></td><td>否</td><td>是</td><td>不推送</td><td><code>{ method, token, chat_id? }</code>；<code>{"method":"none"}</code> 关闭该账号推送</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>read_num、daily_target 与 api_key 如何共同生效</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>配置组合</th><th>实际行为</th></tr></thead>
+        <tbody>
+          <tr><td><code>daily_target</code> 未设 / 0</td><td>不看 api_key，按 <code>read_num</code> 轮执行；没有“时长封顶”，设多少就跑多少</td></tr>
+          <tr><td><code>daily_target &gt; 0</code> 且有有效 <code>api_key</code></td><td>查询今日已读，只补差额；每 5 轮重新校准，达标提前停；此时 <code>read_num</code> 不参与</td></tr>
+          <tr><td><code>daily_target &gt; 0</code> 但没有 <code>api_key</code></td><td>按原项目语义：记录警告并回退为 <code>read_num</code> 轮数，<strong>目标不生效</strong></td></tr>
+          <tr><td>两个都没设</td><td>脚本默认 <code>read_num=40</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout warn">
+      <p><code>daily_target</code> 和 <code>api_key</code> 都是<strong>可选</strong>的。只配 <code>read_num</code> 完全能正常跑；只配 <code>api_key</code> 不配 <code>daily_target</code> 不会改变任何行为。想用“每日目标”，两者必须同时配置在该账号上。</p>
+    </div>
+
+    <h3>关于 api_key 有效期</h3>
+    <p>官方未规定固定有效期，通常长期有效；但修改微信密码、触发安全保护、在设置页重置 key、或平台基于安全原因暂停时都会失效。失效时脚本会因查不到今日已读而报错并推送，届时重新获取 key 替换 JSON 即可——所以<strong>推送要保持开启</strong>，才能及时发现。</p>
+
+    <h3>pin_book 怎么选</h3>
+    <ul>
+      <li><code>false</code>（默认）：沿用原脚本随机选书 + 随机章节的逻辑，省心，但可靠性略低。</li>
+      <li><code>true</code>：固定读 curl 里那本书，最稳。要求抓 curl 时就在那本书的阅读页，且 <code>--data-raw</code> 里带 <code>b</code>、<code>c</code>；解析不到会报错并推送。多账号建议每个号都设 <code>true</code>，各读各自真实在读的书，避免所有号读同一本书的关联特征。</li>
+    </ul>
+  </section>
+
+  <!-- 8 -->
+  <section class="card" id="s8">
+    <h2><span class="num">08</span>推送配置</h2>
+    <p><code>push</code> 是对象：<code>{ "method": "...", "token": "...", "chat_id": "..." }</code>。<code>chat_id</code> 只有 telegram 需要。</p>
+    <div class="tw">
+      <table>
+        <thead><tr><th>method</th><th>token 填什么</th><th>chat_id</th></tr></thead>
+        <tbody>
+          <tr><td><code>pushplus</code></td><td>PushPlus 的 token</td><td>不需要</td></tr>
+          <tr><td><code>wxpusher</code></td><td>WxPusher 的 appToken（或 SPT）</td><td>不需要</td></tr>
+          <tr><td><code>telegram</code></td><td>Bot Token</td><td>必填，目标会话 / 群的 chat_id</td></tr>
+          <tr><td><code>serverchan</code></td><td>Server酱 SendKey</td><td>不需要</td></tr>
+          <tr><td><code>none</code></td><td>不需要</td><td>不需要；该账号完全关闭推送</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>继承与关闭</h3>
+    <ul>
+      <li><strong>账号不写 push</strong>（或写 null / 空）：继承 <code>defaults.push</code>；defaults 也没有 → 不推送、不调用任何推送代码。</li>
+      <li><strong>账号写 <code>{"method":"none"}</code></strong>：显式关闭，不继承 defaults，完全不推送。</li>
+    </ul>
+
+    <h3>配置错误 vs 发送失败</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>情况</th><th>处理</th></tr></thead>
+        <tbody>
+          <tr><td>method 不支持、选了方式但缺 token、telegram 缺 chat_id</td><td><strong>加载配置时</strong>就判为无效，记 warning，该账号不发任何推送请求</td></tr>
+          <tr><td>配置合法，但服务端拒绝 / 网络超时</td><td>这时才真正发起并重试（缩短后的重试策略），失败只记日志</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout info">
+      <p>推送成功、失败、关闭或配置无效，都<strong>不会改变阅读任务本身的成败和退出码</strong>。多账号默认建议：所有账号共用 defaults 里的一个渠道，失败时消息里带上账号代号（如 <code>[a3]</code>），成功默认静默，避免每天刷屏。</p>
+    </div>
+  </section>
+
+  <!-- 9 -->
+  <section class="card" id="s9">
+    <h2><span class="num">09</span>常见问题</h2>
+    <div class="faq">
+      <details>
+        <summary>提示“没找到 weread.qq.com/web/book/read”？</summary>
+        <div class="body"><p>说明复制错了请求。回到 Network 面板，过滤 <code>read</code>，找 <strong>POST</strong> 且 URL 完整为 <code>https://weread.qq.com/web/book/read</code> 的那一条，右键选 <strong>Copy as cURL (bash)</strong>。不要复制 <code>chapterInfos</code>、<code>bookmark</code> 或页面文档请求。</p></div>
+      </details>
+      <details>
+        <summary>复制的是 Copy as cURL (cmd) / PowerShell 怎么办？</summary>
+        <div class="body"><p>请重新复制并选择 <strong>Copy as cURL (bash)</strong>。cmd 形式使用双引号加 <code>^</code> 转义，与本工具和脚本的解析方式不兼容。如果是 Safari，可先在 Network 里右键选择“Copy as cURL”。</p></div>
+      </details>
+      <details>
+        <summary>失败：curl 的 --data-raw 里没有 b / c？</summary>
+        <div class="body"><p>这条 curl 大概率不是翻页触发的 <code>read</code> 请求，或者复制时截断了 body。重新翻一页再抓一次即可。如果只是用默认 <code>pin_book=false</code>，通常不依赖 b / c；但 <code>pin_book=true</code> 时必须有。</p></div>
+      </details>
+      <details>
+        <summary>手机上打不开 / 页面跳转失败？</summary>
+        <div class="body"><p>确保 <code>curl2accounts.html</code> 和 <code>usage.html</code> 放在<strong>同一个文件夹</strong>再打开。若是在微信 / 文件预览里打开，布局或跳转可能受限，建议用系统浏览器（Safari / Chrome / Edge）打开。页面已适配手机，窄屏下字段会变为单列。</p></div>
+      </details>
+      <details>
+        <summary>为什么 curl 不用自己转义，体积又是怎么算的？</summary>
+        <div class="body"><p>工具会先去掉每行的续行符 <code>\</code> 并用空格拼成一行，再用标准 JSON 序列化处理，所以双引号和反斜杠都会自动转义，单引号不需要转义。体积统计的是整份 JSON 的 UTF-8 字节数；因为每个账号都带完整的 curl，大约每个 2.8 KB，10 个账号约 29 KB。</p></div>
+      </details>
+      <details>
+        <summary>超过 48 KB 怎么办？</summary>
+        <div class="body"><p>先确认 curl 体积（工具顶部会显示占比）。15~16 个账号后可能触顶，可以按约定拆成 <code>WXREAD_ACCOUNTS_JSON_1</code>、<code>_2</code> 两个分片 Secret（setup job 合并）。不要删 <code>x-wrpa-0</code> 和 cookie，它们是必要字段。</p></div>
+      </details>
+      <details>
+        <summary>cookie 过期 / 某个账号失败怎么办？</summary>
+        <div class="body"><p>用那个账号重新登录网页版、重新翻页抓一次 curl，在生成器里移除旧账号（点代号旁的 ×），再用同一代号重新添加并加入 accounts，重新复制 JSON 更新 Secret。其他账号的配置不受影响。</p></div>
+      </details>
+      <details>
+        <summary>改了 defaults，之前加的账号会变吗？</summary>
+        <div class="body"><p>会。账号节点只记录你显式填过的字段，没有填的字段在运行时继承 defaults，所以改 defaults 后右侧 JSON 会立刻反映到所有未覆盖该字段的账号上。</p></div>
+      </details>
+      <details>
+        <summary>已经加入了账号，还能继续加吗？</summary>
+        <div class="body"><p>可以。每点一次“加入 accounts”，表单会清空、代号自动顺延；已加入的账号以标签形式显示在结果区下方，可单独移除。</p></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- 10 -->
+  <section class="card" id="s10">
+    <h2><span class="num">10</span>安全提醒</h2>
+    <div class="callout danger">
+      <p><strong>curl 里包含登录凭证</strong>（<code>wr_vid</code>、<code>wr_skey</code> 等）。请把它当作密码对待：</p>
+      <p>· 不要把 curl 或 accounts.json 发到聊天群、论坛或任何在线格式化 / 转义网站；<br>
+         · accounts.json 不要提交到 Git 仓库，加入 <code>.gitignore</code>；<br>
+         · 只通过 GitHub Secret 保存整份 JSON，且仓库若为公开，不要在任何 workflow 步骤里打印它；<br>
+         · 若怀疑泄露，立即在微信读书网页版退出重新登录，使旧 cookie 失效后重新抓取。</p>
+    </div>
+    <p>本工具本身不联网，页面不会保存你输入的内容；关闭页面后数据即从内存消失，未下载的配置需要重新填写。</p>
+  </section>
+
+  <footer class="docfoot">
+    <p><a href="curl2accounts.html">← 回到 curl → accounts.json 生成器</a></p>
+    <p>本页面离线可用 · 与生成器放在同一目录</p>
+  </footer>
+</main>
+
+</body>
+</html>

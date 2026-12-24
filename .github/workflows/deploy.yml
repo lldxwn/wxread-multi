@@ -1,0 +1,122 @@
+name: wxread-multi
+
+concurrency:
+  group: ${{ github.workflow }}
+  # 多账号单次运行时间较长，不做互相取消；重叠触发会排队等待
+  cancel-in-progress: false
+
+on:
+  schedule:
+    # 每天北京时间 01:07（UTC 前一天 17:07），避开 GitHub Actions 整点高峰
+    - cron: '7 17 * * *'
+  workflow_dispatch:
+    inputs:
+      account:
+        description: '要运行的账号代号（填 all 或留空 = 全部账号）'
+        required: false
+        default: 'all'
+        type: string
+
+jobs:
+  setup:
+    name: Resolve accounts
+    runs-on: ubuntu-latest
+    outputs:
+      accounts: ${{ steps.resolve.outputs.accounts }}
+    steps:
+      - name: Resolve account list from secret
+        id: resolve
+        env:
+          WXREAD_ACCOUNTS_JSON: ${{ secrets.WXREAD_ACCOUNTS_JSON }}
+          REQUESTED_ACCOUNT: ${{ inputs.account }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+
+          raw = os.environ.get("WXREAD_ACCOUNTS_JSON", "").strip()
+          if not raw:
+              print("::error title=缺少 Secret::未配置 WXREAD_ACCOUNTS_JSON，请先按 README 添加。")
+              sys.exit(1)
+          try:
+              doc = json.loads(raw)
+          except json.JSONDecodeError as exc:
+              print(f"::error title=JSON 非法::WXREAD_ACCOUNTS_JSON 解析失败：{exc.msg}（第 {exc.lineno} 行第 {exc.colno} 列）")
+              sys.exit(1)
+
+          accounts = doc.get("accounts") if isinstance(doc, dict) else None
+          if not isinstance(accounts, dict) or not accounts:
+              print("::error title=配置不完整::WXREAD_ACCOUNTS_JSON 缺少非空的 accounts 对象。")
+              sys.exit(1)
+
+          names = list(accounts.keys())
+          invalid = [
+              n for n in names
+              if not (isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9_]{1,20}", n))
+          ]
+          if invalid:
+              print("::error title=账号代号非法::账号代号仅允许 1~20 位字母、数字、下划线，请检查 accounts 的 key。")
+              sys.exit(1)
+
+          requested = (os.environ.get("REQUESTED_ACCOUNT") or "all").strip()
+          if requested and requested != "all":
+              if requested not in accounts:
+                  print(f"::error title=账号不存在::找不到账号 {requested}，请检查手动触发时填写的账号代号。")
+                  sys.exit(1)
+              names = [requested]
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
+              fp.write("accounts=" + json.dumps(names, ensure_ascii=False) + "\n")
+
+          print(f"本次将运行 {len(names)} 个账号：{', '.join(names)}")
+          PY
+
+  run:
+    name: Run ${{ matrix.account }}
+    needs: setup
+    if: ${{ needs.setup.outputs.accounts != '' && needs.setup.outputs.accounts != '[]' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        account: ${{ fromJSON(needs.setup.outputs.accounts) }}
+    steps:
+      - name: Set DNS to Google's DNS
+        run: |
+          echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf
+          echo "nameserver 8.8.4.4" | sudo tee -a /etc/resolv.conf
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install certifi==2024.8.30 charset-normalizer==3.4.0 idna==3.10 requests==2.32.3 urllib3==2.2.3
+
+      - name: Run account
+        env:
+          WXREAD_ACCOUNTS_JSON: ${{ secrets.WXREAD_ACCOUNTS_JSON }}
+          WXREAD_ACCOUNT_NAME: ${{ matrix.account }}
+          # 定时触发时每个账号随机延迟 0~10 分钟启动，避免同一秒齐发；手动触发不延迟
+          START_JITTER_SECONDS: ${{ github.event_name == 'schedule' && '600' || '0' }}
+        run: |
+          python run_account.py --account "$WXREAD_ACCOUNT_NAME"
+
+  keepalive:
+    name: Keepalive Workflow
+    needs: [setup, run]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - uses: liskin/gh-workflow-keepalive@v1.2.1

@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>curl → accounts.json 生成器</title>
+<style>
+  :root {
+    --bg: #f3f6fb;
+    --panel: #ffffff;
+    --panel-2: #f8fafd;
+    --text: #101828;
+    --muted: #667085;
+    --border: #e4e9f2;
+    --border-strong: #d3dbe8;
+    --input-bg: #fbfcfe;
+    --placeholder: #98a2b3;
+    --accent: #2563eb;
+    --accent-strong: #1d4ed8;
+    --accent-text: #ffffff;
+    --accent-soft: #eaf2ff;
+    --accent-tint: #f2f7ff;
+    --code-bg: #f6f8fc;
+    --chip: #f2f5fb;
+    --warn: #b54708;
+    --warn-bg: #fff6ed;
+    --warn-border: #fedf89;
+    --err: #b42318;
+    --err-bg: #fef3f2;
+    --err-border: #fecdca;
+    --ok: #067647;
+    --ok-bg: #ecfdf3;
+    --ok-border: #abefc6;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 14px 36px -18px rgba(16, 24, 40, .22);
+    --glow-1: rgba(37, 99, 235, .09);
+    --glow-2: rgba(14, 165, 233, .07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0f17;
+      --panel: #111827;
+      --panel-2: #0e1522;
+      --text: #e7ecf3;
+      --muted: #94a3b8;
+      --border: #1f2a3c;
+      --border-strong: #2c3a50;
+      --input-bg: #0c131f;
+      --placeholder: #5f6f85;
+      --accent: #6aa6ff;
+      --accent-strong: #4c8dff;
+      --accent-text: #071426;
+      --accent-soft: #16243c;
+      --accent-tint: #101b2e;
+      --code-bg: #0d1420;
+      --chip: #182234;
+      --warn: #fbbf24;
+      --warn-bg: #2b2008;
+      --warn-border: #5a430c;
+      --err: #f87171;
+      --err-bg: #2d1414;
+      --err-border: #5f2525;
+      --ok: #4ade80;
+      --ok-bg: #0d2618;
+      --ok-border: #1e5133;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 18px 40px -20px rgba(0, 0, 0, .6);
+      --glow-1: rgba(59, 130, 246, .14);
+      --glow-2: rgba(14, 165, 233, .07);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  body {
+    min-height: 100vh;
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(1100px 420px at 12% -8%, var(--glow-1), transparent 60%),
+      radial-gradient(900px 380px at 95% 0%, var(--glow-2), transparent 55%);
+    background-attachment: fixed;
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 26px 20px 56px; }
+
+  /* ── 顶部 ── */
+  .topbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .logo {
+    flex: none;
+    width: 46px; height: 46px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #3b82f6, #0ea5e9);
+    color: #fff;
+    display: grid; place-items: center;
+    box-shadow: 0 8px 20px -8px rgba(37, 99, 235, .55);
+  }
+  .brand h1 { margin: 0; font-size: 23px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+  .brand .lead { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 60px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; color: var(--ok);
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
+    border-radius: 999px;
+    padding: 4px 11px;
+  }
+  .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .top-actions { display: flex; gap: 10px; align-items: center; flex: none; }
+  a.btn {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 38px; padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--panel);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 13px; font-weight: 550;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+    transition: border-color .15s, color .15s, box-shadow .15s;
+    white-space: nowrap;
+  }
+  a.btn:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 4px 14px -8px rgba(37, 99, 235, .45); }
+  a.btn svg { color: var(--accent); }
+
+  /* ── 布局 ── */
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 22px;
+    align-items: start;
+  }
+  .stack { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px 18px 20px;
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .panel-defaults {
+    background-image: linear-gradient(180deg, var(--accent-tint), transparent 150px);
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  }
+  .panel-head { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 15px; }
+  .step {
+    flex: none;
+    width: 28px; height: 28px;
+    border-radius: 9px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: grid; place-items: center;
+    font-size: 12px; font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .panel-head h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.45; letter-spacing: -.01em; }
+  .panel-head .sub { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+  .panel-head .mini { margin-left: auto; flex: none; }
+
+  /* ── 表单 ── */
+  .grid { display: grid; gap: 12px; }
+  .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .field .lbl {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    font-size: 12px; font-weight: 550; color: var(--muted);
+    line-height: 1.35; min-height: 17px;
+  }
+  .tag {
+    font-size: 10.5px; line-height: 1;
+    padding: 3px 6px; border-radius: 999px;
+    background: var(--chip); color: var(--muted);
+    border: 1px solid var(--border);
+    font-weight: 500; white-space: nowrap;
+  }
+  .tag.req { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+  .fhelp { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%; min-width: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background-color: var(--input-bg);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s, background-color .15s;
+  }
+  input[type="text"], input[type="number"], select {
+    height: 42px;
+    padding: 0 12px;
+  }
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 34px;
+    text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%236b7a90' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 12px 8px;
+  }
+  textarea { padding: 10px 12px; resize: vertical; }
+  input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+    background-color: var(--panel);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  #curlIn { min-height: 186px; white-space: pre-wrap; word-break: break-all; }
+  #out { min-height: 340px; white-space: pre-wrap; word-break: break-all; }
+  .field-curl .fhelp { margin-top: -1px; }
+
+  .push-box {
+    margin-top: 14px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel-2);
+    min-width: 0;
+  }
+  .push-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .push-title { font-size: 12.5px; font-weight: 600; }
+  .push-note { font-size: 11.5px; color: var(--muted); }
+  .push-box .field + .field { margin-top: 10px; }
+
+  /* ── 按钮 ── */
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    height: 40px;
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color .15s, background-color .15s, filter .15s, box-shadow .15s;
+    white-space: nowrap;
+  }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  button.primary {
+    height: 44px;
+    padding: 0 20px;
+    background: var(--accent);
+    background-image: linear-gradient(135deg, color-mix(in srgb, var(--accent) 86%, white), var(--accent));
+    color: var(--accent-text);
+    border-color: transparent;
+    font-weight: 650;
+    font-size: 14px;
+    box-shadow: 0 8px 18px -10px color-mix(in srgb, var(--accent) 75%, transparent);
+  }
+  button.primary:hover { filter: brightness(1.05); }
+  button.soft {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: transparent;
+    font-weight: 600;
+  }
+  button.soft:hover { filter: brightness(.98); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  button.mini { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 8px; color: var(--muted); background: transparent; }
+  button.mini:hover { color: var(--accent); }
+  button.danger-ghost:hover { border-color: var(--err); color: var(--err); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+
+  .actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .msg {
+    display: none;
+    margin-top: 12px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    border: 1px solid transparent;
+    word-break: break-word;
+  }
+  .msg.show { display: block; }
+  .msg.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-border); }
+  .msg.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); }
+  .msg.err { color: var(--err); background: var(--err-bg); border-color: var(--err-border); }
+
+  /* ── 结果区 ── */
+  .out-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .stats {
+    display: inline-flex; align-items: center;
+    font-size: 12px; color: var(--muted);
+    background: var(--chip);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats.over { color: var(--err); background: var(--err-bg); border-color: var(--err-border); }
+  .out-head .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.55; }
+  .hint code, .hint b { word-break: break-all; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    font-size: 12px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 2px;
+    background: var(--chip);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 3px 2px 11px;
+    font-size: 12px;
+    font-weight: 550;
+  }
+  .chip button {
+    height: 24px; width: 24px; padding: 0;
+    border: none; background: transparent;
+    color: var(--muted); font-size: 15px; line-height: 1;
+    border-radius: 999px;
+    display: grid; place-items: center;
+  }
+  .chip button:hover { color: var(--err); background: var(--err-bg); }
+  .empty { font-size: 12.5px; color: var(--muted); }
+
+  .footnote { margin-top: 22px; text-align: center; font-size: 12px; color: var(--muted); }
+  .footnote a { color: var(--accent); text-decoration: none; }
+  .footnote a:hover { text-decoration: underline; }
+
+  /* ── 响应式 ── */
+  @media (max-width: 920px) {
+    main { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    .cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 480px) {
+    .wrap { padding: 16px 12px 40px; }
+    .brand h1 { font-size: 20px; }
+    .brand .lead { font-size: 12.5px; }
+    .logo { width: 40px; height: 40px; border-radius: 12px; }
+    .badges { padding-left: 0; }
+    .topbar { gap: 12px; }
+    .top-actions { width: 100%; }
+    .top-actions a.btn { width: 100%; justify-content: center; }
+    .panel { padding: 15px 14px 17px; border-radius: 14px; }
+    .grid.cols-2, .grid.cols-3 { grid-template-columns: 1fr; }
+    input[type="text"], input[type="number"], select, textarea { font-size: 16px; }
+    .mono, #curlIn, #out { font-size: 12.5px; }
+    input[type="text"], input[type="number"], select { height: 46px; }
+    button { height: 44px; }
+    button.mini { height: 32px; }
+    button.primary { width: 100%; height: 48px; }
+    .out-head { align-items: stretch; }
+    .out-head .btns { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+    .out-head .btns button { width: 100%; }
+    #out { min-height: 260px; }
+    #curlIn { min-height: 150px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand-wrap">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15"/><path d="M15 4l4 4-4 4"/><path d="M20 16H5"/><path d="M9 12l-4 4 4 4"/></svg>
+        </div>
+        <div>
+          <h1>curl → accounts.json</h1>
+          <p class="lead">把微信读书 read 接口的 curl 转成多账号配置，自动处理换行与转义。</p>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge"><span class="dot"></span>全程本地处理，不联网、不上传</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a class="btn" href="usage.html" target="_blank" rel="noopener">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.2a2.9 2.9 0 1 1 4.1 2.6c-.8.4-1.3 1-1.3 1.9"/><path d="M12 17h.01"/></svg>
+        使用教程
+      </a>
+    </div>
+  </header>
+
+  <main>
+    <div class="stack">
+      <!-- 01 defaults 放在最前 -->
+      <section class="panel panel-defaults" aria-labelledby="h-defaults">
+        <div class="panel-head">
+          <span class="step">01</span>
+          <div>
+            <h2 id="h-defaults">默认配置 <span style="color:var(--muted);font-weight:500">defaults</span></h2>
+            <p class="sub">所有账号共享的默认值。账号里没填的字段会继承这里；这里也没填的，运行时用脚本内置默认值。</p>
+          </div>
+          <button class="mini" id="resetDefaults" type="button" title="恢复 read_num=120、pin_book=false，其余不设">恢复推荐默认</button>
+        </div>
+
+        <div class="grid cols-3">
+          <label class="field">
+            <span class="lbl">read_num <span class="tag">默认 120</span></span>
+            <input id="dReadNum" type="number" min="1" step="1" inputmode="numeric" placeholder="不设">
+            <span class="fhelp">120 轮 ≈ 60 分钟（每轮约 30 秒）</span>
+          </label>
+          <label class="field">
+            <span class="lbl">daily_target <span class="tag">可选 · 分钟</span></span>
+            <input id="dDailyTarget" type="number" min="0" step="1" inputmode="numeric" placeholder="不设">
+            <span class="fhelp">需账号配 api_key 才生效</span>
+          </label>
+          <label class="field">
+            <span class="lbl">pin_book</span>
+            <select id="dPinBook">
+              <option value="false">false：随机书籍</option>
+              <option value="true">true：只读 curl 里的书</option>
+            </select>
+            <span class="fhelp">true 要求 curl 里带 b / c 字段</span>
+          </label>
+        </div>
+
+        <div class="push-box">
+          <div class="push-head">
+            <span class="push-title">默认推送</span>
+            <span class="push-note">可选 · 不设 = 不推送</span>
+          </div>
+          <div class="grid cols-2">
+            <label class="field">
+              <span class="lbl">推送方式</span>
+              <select id="dPushMethod">
+                <option value="">不设</option>
+                <option value="pushplus">pushplus</option>
+                <option value="wxpusher">wxpusher</option>
+                <option value="telegram">telegram</option>
+                <option value="serverchan">serverchan</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="lbl">token</span>
+              <input id="dPushToken" type="text" placeholder="token / SPT / SendKey" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field" id="dPushChatWrap" hidden>
+              <span class="lbl">chat_id <span class="tag">仅 telegram</span></span>
+              <input id="dPushChat" type="text" placeholder="Telegram chat_id" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
+        </div>
+        <div id="defaultsMsg" class="msg" role="status"></div>
+      </section>
+
+      <!-- 02 添加账号 -->
+      <section class="panel" aria-labelledby="h-account">
+        <div class="panel-head">
+          <span class="step">02</span>
+          <div>
+            <h2 id="h-account">添加账号</h2>
+            <p class="sub">每个账号粘贴一条自己的 curl；其余字段留空即继承 defaults。</p>
+          </div>
+        </div>
+
+        <div class="grid cols-2">
+          <label class="field">
+            <span class="lbl">账号代号 <span class="tag req">必填</span></span>
+            <input id="accId" type="text" placeholder="a1" autocomplete="off" spellcheck="false" maxlength="20">
+            <span class="fhelp">JSON 的 key，只含字母 / 数字 / 下划线，如 a1</span>
+          </label>
+          <label class="field">
+            <span class="lbl">pin_book</span>
+            <select id="pinBook">
+              <option value="">继承 defaults</option>
+              <option value="true">true：只读 curl 里的书</option>
+              <option value="false">false：随机书籍</option>
+            </select>
+            <span class="fhelp">留空则用 defaults 的值</span>
+          </label>
+        </div>
+
+        <label class="field field-curl" style="margin-top:12px">
+          <span class="lbl">curl <span class="tag req">必填</span></span>
+          <textarea id="curlIn" class="mono" spellcheck="false" placeholder="curl 'https://weread.qq.com/web/book/read' \&#10;  -H 'accept: application/json' \&#10;  -b 'wr_vid=...; wr_skey=...' \&#10;  --data-raw '{&quot;appId&quot;:&quot;...&quot;}'"></textarea>
+          <span class="fhelp">浏览器 Network → 右键 <b>read</b> 请求 → Copy as cURL (bash)，多行原样粘贴。换行、续行符与引号转义由工具自动处理。</span>
+        </label>
+
+        <div class="grid cols-3" style="margin-top:12px">
+          <label class="field">
+            <span class="lbl">read_num <span class="tag">可选</span></span>
+            <input id="readNum" type="number" min="1" step="1" inputmode="numeric" placeholder="继承 defaults">
+            <span class="fhelp">填了则覆盖 defaults</span>
+          </label>
+          <label class="field">
+            <span class="lbl">daily_target <span class="tag">可选 · 分钟</span></span>
+            <input id="dailyTarget" type="number" min="0" step="1" inputmode="numeric" placeholder="不设（默认 0）">
+            <span class="fhelp">填了则覆盖 defaults</span>
+          </label>
+          <label class="field">
+            <span class="lbl">api_key <span class="tag">可选</span></span>
+            <input id="apiKey" type="text" placeholder="wrk-..." autocomplete="off" spellcheck="false">
+            <span class="fhelp">仅账号级，不可放 defaults</span>
+          </label>
+        </div>
+
+        <div class="push-box">
+          <div class="push-head">
+            <span class="push-title">该账号的推送</span>
+            <span class="push-note">推送方式留空 = 继承 defaults；选 none = 该账号完全不推送</span>
+          </div>
+          <div class="grid cols-2">
+            <label class="field">
+              <span class="lbl">推送方式</span>
+              <select id="pushMethod">
+                <option value="">继承 defaults</option>
+                <option value="none">none：该账号不推送</option>
+                <option value="pushplus">pushplus</option>
+                <option value="wxpusher">wxpusher</option>
+                <option value="telegram">telegram</option>
+                <option value="serverchan">serverchan</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="lbl">token</span>
+              <input id="pushToken" type="text" placeholder="token / SPT / SendKey" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field" id="pushChatWrap" hidden>
+              <span class="lbl">chat_id <span class="tag">仅 telegram</span></span>
+              <input id="pushChat" type="text" placeholder="Telegram chat_id" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="add" class="primary" type="button">加入 accounts</button>
+        </div>
+        <div id="formMsg" class="msg" role="status"></div>
+      </section>
+    </div>
+
+    <!-- 03 生成结果 -->
+    <section class="panel" aria-labelledby="h-result">
+      <div class="panel-head">
+        <span class="step">03</span>
+        <div>
+          <h2 id="h-result">生成结果</h2>
+          <p class="sub">实时同步。复制或下载后写入 GitHub Secret。</p>
+        </div>
+      </div>
+
+      <div class="out-head">
+        <span class="stats" id="stats">0 个账号</span>
+        <div class="btns">
+          <button id="copy" class="soft" type="button">复制 JSON</button>
+          <button id="download" type="button">下载 accounts.json</button>
+        </div>
+      </div>
+
+      <textarea id="out" class="mono" readonly spellcheck="false" aria-label="生成的 JSON"></textarea>
+      <div class="chips" id="chips"></div>
+
+      <div class="hint">
+        写入位置：GitHub 仓库 <b>Settings → Secrets and variables → Actions → New repository secret</b>，名称
+        <code>WXREAD_ACCOUNTS_JSON</code>，值粘贴上面的整份 JSON。
+      </div>
+      <div class="actions">
+        <button id="clearAll" class="danger-ghost" type="button">清空全部账号</button>
+      </div>
+      <div id="outMsg" class="msg" role="status"></div>
+    </section>
+  </main>
+
+  <p class="footnote">
+    本页面完全离线运行 · 详细步骤见 <a href="usage.html" target="_blank" rel="noopener">使用教程</a>（请确保 usage.html 与本文件在同一目录）
+  </p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var state = { accounts: {} };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function normalizeCurl(raw) {
+    var lines = raw.replace(/\r/g, "").split("\n");
+    var parts = [];
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (!t) continue;
+      t = t.replace(/\\$/, "").trim();
+      if (!t) continue;
+      parts.push(t);
+    }
+    return parts.join(" ");
+  }
+
+  function intOrNull(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (s === "") return null;
+    if (!/^\d+$/.test(s)) return NaN;
+    return parseInt(s, 10);
+  }
+
+  function setMsg(el, text, kind) {
+    el.textContent = text || "";
+    el.className = "msg" + (kind ? " " + kind : "") + (text ? " show" : "");
+  }
+
+  function buildPush(method, token, chatId) {
+    if (!method) return null;
+    if (method === "none") return { method: "none" };
+    var p = { method: method };
+    if (token) p.token = token;
+    if (method === "telegram" && chatId) p.chat_id = chatId;
+    return p;
+  }
+
+  function readDefaults() {
+    var d = {};
+    var rn = intOrNull($("dReadNum").value);
+    if (rn !== null && !isNaN(rn) && rn > 0) d.read_num = rn;
+    var dt = intOrNull($("dDailyTarget").value);
+    if (dt !== null && !isNaN(dt)) d.daily_target = dt;
+    var pin = $("dPinBook").value;
+    if (pin === "true" || pin === "false") d.pin_book = pin === "true";
+    var pm = $("dPushMethod").value;
+    if (pm) {
+      var p = buildPush(pm, $("dPushToken").value.trim(), $("dPushChat").value.trim());
+      if (p) d.push = p;
+    }
+    return d;
+  }
+
+  function defaultsProblem() {
+    var d = readDefaults();
+    var problems = [];
+    var pm = $("dPushMethod").value;
+    if (pm) {
+      if (!$("dPushToken").value.trim()) problems.push("defaults.push 选了 " + pm + " 但没填 token，推送会无效。");
+      if (pm === "telegram" && !$("dPushChat").value.trim()) problems.push("defaults.push 选了 telegram 但没填 chat_id。");
+    }
+    if (typeof d.daily_target === "number" && d.daily_target > 0) {
+      problems.push("defaults 里设了 daily_target，但 api_key 只能按账号配置；没有 api_key 的账号仍按 read_num 执行。");
+    }
+    return problems.join(" ");
+  }
+
+  function currentDoc() {
+    var d = readDefaults();
+    var doc = {};
+    if (Object.keys(d).length) doc.defaults = d;
+    doc.accounts = state.accounts;
+    return doc;
+  }
+
+  function fmtBytes(n) {
+    var kb = n / 1024;
+    if (kb < 1) return n + " B";
+    if (kb < 1024) return kb.toFixed(1) + " KB";
+    return (kb / 1024).toFixed(2) + " MB";
+  }
+
+  function syncPushChat(selectId, wrapId) {
+    $(wrapId).hidden = $(selectId).value !== "telegram";
+  }
+
+  function updateHints() {
+    var d = readDefaults();
+    $("readNum").placeholder = d.read_num ? "继承 defaults（" + d.read_num + "）" : "脚本默认 40";
+    var first = $("pinBook").options[0];
+    first.textContent = (typeof d.pin_book === "boolean")
+      ? "继承 defaults（" + d.pin_book + "）"
+      : "继承 defaults";
+  }
+
+  function render() {
+    var doc = currentDoc();
+    var text = JSON.stringify(doc, null, 2);
+    $("out").value = text;
+
+    var count = Object.keys(state.accounts).length;
+    var bytes = new TextEncoder().encode(text).length;
+    var pct = Math.round(bytes / 49152 * 100);
+    var stats = $("stats");
+    stats.textContent = count + " 个账号 · " + fmtBytes(bytes) + " / 48 KB（" + Math.min(999, pct) + "%）";
+    stats.className = "stats" + (pct >= 85 ? " over" : "");
+
+    var chips = $("chips");
+    chips.innerHTML = "";
+    var ids = Object.keys(state.accounts);
+    if (!ids.length) {
+      var empty = document.createElement("span");
+      empty.className = "empty";
+      empty.textContent = "还没有账号。粘贴 curl 后点“加入 accounts”。";
+      chips.appendChild(empty);
+    } else {
+      ids.forEach(function (id) {
+        var chip = document.createElement("span");
+        chip.className = "chip";
+        var label = document.createElement("span");
+        label.textContent = id;
+        chip.appendChild(label);
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.title = "移除 " + id;
+        btn.setAttribute("aria-label", "移除 " + id);
+        btn.textContent = "×";
+        btn.addEventListener("click", function () {
+          delete state.accounts[id];
+          render();
+        });
+        chip.appendChild(btn);
+        chips.appendChild(chip);
+      });
+    }
+
+    var dp = defaultsProblem();
+    setMsg($("defaultsMsg"), dp, dp ? "warn" : "");
+    updateHints();
+  }
+
+  function nextId() {
+    var ids = Object.keys(state.accounts);
+    if (!ids.length) return "a1";
+    var max = 0;
+    ids.forEach(function (id) {
+      var m = /^([A-Za-z_]*?)(\d+)$/.exec(id);
+      if (m) max = Math.max(max, parseInt(m[2], 10));
+    });
+    return "a" + (max + 1);
+  }
+
+  function addAccount() {
+    setMsg($("formMsg"), "", "");
+    var id = $("accId").value.trim();
+    if (!/^[A-Za-z0-9_]{1,20}$/.test(id)) {
+      setMsg($("formMsg"), "账号代号只能是 1~20 位字母、数字、下划线，例如 a1。", "err");
+      $("accId").focus();
+      return;
+    }
+    if (state.accounts[id]) {
+      setMsg($("formMsg"), "代号 " + id + " 已存在，请换一个（或先在右侧移除）。", "err");
+      $("accId").focus();
+      return;
+    }
+    var rawCurl = $("curlIn").value;
+    if (!rawCurl.trim()) {
+      setMsg($("formMsg"), "请先粘贴 curl。", "err");
+      $("curlIn").focus();
+      return;
+    }
+    var curl = normalizeCurl(rawCurl);
+    if (!/weread\.qq\.com\/web\/book\/read/.test(curl)) {
+      setMsg($("formMsg"), "这段 curl 里没找到 weread.qq.com/web/book/read，确认复制的是 read 接口请求。", "err");
+      return;
+    }
+
+    var node = { curl: curl };
+
+    var rn = intOrNull($("readNum").value);
+    if (rn !== null && isNaN(rn)) {
+      setMsg($("formMsg"), "read_num 需要是非负整数。", "err");
+      return;
+    }
+    if (rn !== null && rn <= 0) {
+      setMsg($("formMsg"), "read_num 必须大于 0。", "err");
+      return;
+    }
+    if (rn !== null) node.read_num = rn;
+
+    var dt = intOrNull($("dailyTarget").value);
+    if (dt !== null && isNaN(dt)) {
+      setMsg($("formMsg"), "daily_target 需要是非负整数（分钟）。", "err");
+      return;
+    }
+    if (dt !== null) node.daily_target = dt;
+
+    var pin = $("pinBook").value;
+    if (pin === "true" || pin === "false") node.pin_book = pin === "true";
+
+    var ak = $("apiKey").value.trim();
+    if (ak) node.api_key = ak;
+
+    var pm = $("pushMethod").value;
+    if (pm && pm !== "none") {
+      var token = $("pushToken").value.trim();
+      if (!token) {
+        setMsg($("formMsg"), "推送方式选了 " + pm + "，需要填 token；若不想推送请选 none。", "err");
+        return;
+      }
+      if (pm === "telegram" && !$("pushChat").value.trim()) {
+        setMsg($("formMsg"), "telegram 需要填 chat_id。", "err");
+        return;
+      }
+    }
+    if (pm) {
+      var p = buildPush(pm, $("pushToken").value.trim(), $("pushChat").value.trim());
+      if (p) node.push = p;
+    }
+
+    state.accounts[id] = node;
+
+    var warnings = [];
+    var d = readDefaults();
+    var effPin = node.pin_book !== undefined ? node.pin_book : d.pin_book;
+    if (effPin === true && !(/"b"\s*:/.test(curl) && /"c"\s*:/.test(curl))) {
+      warnings.push("curl 的 --data-raw 里没找到 b / c 字段，pin_book=true 时脚本会报错。");
+    }
+    var effTarget = node.daily_target !== undefined ? node.daily_target : d.daily_target;
+    if (typeof effTarget === "number" && effTarget > 0 && !ak) {
+      warnings.push("daily_target 已填但该账号没有 api_key，按原脚本语义目标不会生效（仍按 read_num 执行）。");
+    }
+
+    // 清空账号级字段，代号自动顺延
+    $("curlIn").value = "";
+    $("readNum").value = "";
+    $("dailyTarget").value = "";
+    $("apiKey").value = "";
+    $("pinBook").value = "";
+    $("pushMethod").value = "";
+    $("pushToken").value = "";
+    $("pushChat").value = "";
+    $("pushChatWrap").hidden = true;
+    $("accId").value = nextId();
+    render();
+
+    if (warnings.length) {
+      setMsg($("formMsg"), "已加入 " + id + "，但注意：" + warnings.join(" "), "warn");
+    } else {
+      setMsg($("formMsg"), "已加入 " + id + "，可以继续粘贴下一个账号。", "ok");
+    }
+    $("curlIn").focus();
+  }
+
+  function copyOut() {
+    var text = $("out").value;
+    if (!Object.keys(state.accounts).length) {
+      setMsg($("outMsg"), "还没有账号，暂时没有可复制的内容。", "warn");
+      return;
+    }
+    function done(ok) {
+      setMsg($("outMsg"), ok ? "已复制到剪贴板，直接粘贴到 GitHub Secret 即可。" : "复制失败，请长按 / 全选文本框手动复制。", ok ? "ok" : "err");
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () {
+        try {
+          $("out").focus();
+          $("out").select();
+          var ok = document.execCommand("copy");
+          done(ok);
+        } catch (e) { done(false); }
+      });
+    } else {
+      try {
+        $("out").focus();
+        $("out").select();
+        var ok = document.execCommand("copy");
+        done(ok);
+      } catch (e) { done(false); }
+    }
+  }
+
+  function downloadOut() {
+    var text = $("out").value;
+    var blob = new Blob([text + "\n"], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "accounts.json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    setMsg($("outMsg"), "已开始下载 accounts.json。", "ok");
+  }
+
+  $("add").addEventListener("click", addAccount);
+  $("copy").addEventListener("click", copyOut);
+  $("download").addEventListener("click", downloadOut);
+
+  $("clearAll").addEventListener("click", function () {
+    if (!Object.keys(state.accounts).length) {
+      setMsg($("outMsg"), "当前没有账号可清空。", "");
+      return;
+    }
+    if (!window.confirm("确定清空所有已加入的账号吗？defaults 会保留。")) return;
+    state.accounts = {};
+    setMsg($("outMsg"), "已清空全部账号。", "ok");
+    render();
+  });
+
+  $("resetDefaults").addEventListener("click", function () {
+    $("dReadNum").value = "120";
+    $("dDailyTarget").value = "";
+    $("dPinBook").value = "false";
+    $("dPushMethod").value = "";
+    $("dPushToken").value = "";
+    $("dPushChat").value = "";
+    $("dPushChatWrap").hidden = true;
+    setMsg($("defaultsMsg"), "", "");
+    render();
+    setMsg($("defaultsMsg"), "已恢复推荐默认：read_num=120、pin_book=false，其余不设。", "ok");
+  });
+
+  $("dPushMethod").addEventListener("change", function () {
+    syncPushChat("dPushMethod", "dPushChatWrap");
+    render();
+  });
+  $("pushMethod").addEventListener("change", function () {
+    syncPushChat("pushMethod", "pushChatWrap");
+  });
+
+  ["dReadNum", "dDailyTarget", "dPinBook", "dPushToken", "dPushChat"].forEach(function (id) {
+    $(id).addEventListener("input", render);
+    $(id).addEventListener("change", render);
+  });
+
+  $("curlIn").addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      addAccount();
+    }
+  });
+
+  // 初始状态：defaults 预填 read_num=120、pin_book=false
+  $("dReadNum").value = "120";
+  $("dPinBook").value = "false";
+  $("accId").value = "a1";
+  render();
+})();
+</script>
+</body>
+</html>

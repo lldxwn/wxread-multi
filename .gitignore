@@ -1,0 +1,16 @@
+# Python cache files
+__pycache__/
+*.pyc
+
+# Log files
+logs/
+*.log
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# 多账号本地配置文件（含登录凭证，绝对不能提交）
+accounts.json
+accounts*.json
