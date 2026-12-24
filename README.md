@@ -1,6 +1,8 @@
 # wxread-multi 多账号版（GitHub Actions 矩阵并行）
 
-基于 [findmover/wxread](https://github.com/findmover/wxread) 改造（仓库名 `wxread-multi`），在保留原单账号功能（本地 / Docker 环境变量模式）的基础上，新增**多账号集中配置 + 每个账号独立 Job 并行运行**。同时提供两个本地离线网页小工具，用来生成和配置多账号 JSON。
+基于 [findmover/wxread](https://github.com/findmover/wxread) 改造（仓库名 `wxread-multi`），在保留原单账号功能（本地 / Docker 环境变量模式）的基础上，新增**多账号集中配置 + 每个账号独立 Job 并行运行**。同时提供两个离线网页小工具，用来生成和配置多账号 JSON。
+
+> 🔗 **在线使用**：配置生成器 <https://lldxwn.github.io/wxread-multi/tools/curl2accounts.html> ｜ 使用教程 <https://lldxwn.github.io/wxread-multi/tools/usage.html>（也可下载到本地离线使用，见下文）
 
 > ⚠️ **风险提示**：本项目通过对微信读书网页接口的抓包与签名重放来增加阅读时长，属于非官方用法，可能违反用户协议，存在时长不计入、Cookie 失效或账号被风控的风险。请自行评估并承担使用后果，建议仅用于学习交流，并优先使用官方提供的阅读数据接口。
 
@@ -28,7 +30,16 @@
 | `tools/curl2accounts.html` | **curl → accounts.json 生成器**：把浏览器复制出来的多行 curl 自动合并为一行并完成 JSON 转义，按账号填写可选字段，实时预览并导出整份 JSON，同时显示体积占 GitHub 48 KB Secret 上限的比例 |
 | `tools/usage.html` | **详细使用教程**：从抓包、设置 defaults、添加账号、导出，到写入 GitHub Secret 的完整图文步骤，以及字段规则、推送说明和常见问题 |
 
-使用方式：
+### 在线直接使用（已启用 GitHub Pages）
+
+不用下载，直接在浏览器打开即可（建议收藏，手机上可“添加到主屏幕”）：
+
+- **生成器**：<https://lldxwn.github.io/wxread-multi/tools/curl2accounts.html>
+- **使用教程**：<https://lldxwn.github.io/wxread-multi/tools/usage.html>
+
+> 说明：Pages 站点公开可访问，但两个页面都是纯前端、不联网，粘贴的 curl 只留在你自己的浏览器里，不会上传到 GitHub 或任何服务器。你可以把仓库 Fork 或克隆到自己名下另开一套，但 GitHub Pages 属于仓库设置、不会随代码一起复制，需要在自己的仓库 Settings → Pages 中重新启用。
+
+### 本地离线使用
 
 1. 把 `tools/` 目录下的两个文件保存到本地同一目录（必须同目录，生成器右上角的“使用教程”才能跳转）。
 2. 用浏览器打开 `curl2accounts.html`（手机、电脑的布局均已适配）。
