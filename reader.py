@@ -103,7 +103,7 @@ def refresh_cookie(cfg, strict=True):
     new_skey = get_wr_skey(cfg)
     if new_skey:
         cfg.cookies['wr_skey'] = new_skey
-        logging.info("密钥刷新成功，新密钥：%s***", new_skey[:2])
+        logging.info("密钥刷新成功。")
         logging.info("重新本次阅读。")
         return True
 
