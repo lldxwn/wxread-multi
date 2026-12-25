@@ -4,6 +4,14 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)：不兼容的配置或行为调整升主版本号，新增功能升次版本号，修复与文档更新升修订号。
 
+## [1.1.1] - 2026-12-25
+
+### 修复
+
+- 修复 `setup` Job 输出 JSON 数组形式的账号列表时被 GitHub 判定为可能包含 Secret 而丢弃（`Skip output 'accounts' since it may contain secret`），导致 `run` 矩阵 Job 被整体跳过、实际没有执行任何阅读任务的问题。现改为输出逗号分隔的账号列表，并在 `run` Job 的矩阵表达式中还原。
+- `digest` Job 会核对本轮应运行的账号是否都上传了事件文件；缺失账号会补入失败事件、输出 `账号事件缺失` 错误并让工作流失败，不再静默显示“没有符合条件的事件”。
+- 升级 `actions/upload-artifact@v7`、`actions/download-artifact@v8`，消除 Node.js 20 弃用警告。
+
 ## [1.1.0] - 2026-12-25
 
 ### 新增

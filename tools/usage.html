@@ -730,7 +730,7 @@
       </details>
       <details>
         <summary>配了 digest 却一直没收到汇总消息？</summary>
-        <div class="body"><p>先确认本轮所有账号的 Job 已结束（含随机延迟，可能超过 1 小时），再检查：① <code>notify.levels</code> 是否包含实际发生的级别；② <code>notify.accounts</code> 是否排除了这些账号；③ 是否有可用推送渠道（<code>notify.push</code> 未配时回退 <code>defaults.push</code>）；④ Actions 里 <code>Notify digest</code> Job 的日志与 Summary。若本轮没有任何事件符合过滤条件，不会发送消息。</p></div>
+        <div class="body"><p>先确认本轮所有账号的 Job 已结束（含随机延迟，可能超过 1 小时），再检查：① <code>notify.levels</code> 是否包含实际发生的级别；② <code>notify.accounts</code> 是否排除了这些账号；③ 是否有可用推送渠道（<code>notify.push</code> 未配时回退 <code>defaults.push</code>）；④ Actions 里 <code>Notify digest</code> Job 的日志与 Summary；⑤ 是否出现 <code>账号事件缺失</code> 错误——这表示对应账号的 <code>Run</code> Job 没有产出事件（被跳过、提前失败或 artifact 上传失败），需要点开该账号 Job 查看原因。若本轮没有任何事件符合过滤条件，不会发送消息。</p></div>
       </details>
     </div>
   </section>

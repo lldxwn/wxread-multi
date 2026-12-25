@@ -284,12 +284,12 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 ### 6. 运行机制与限制
 
 - **定时**：每天北京时间 03:07（workflow 里是 UTC `7 19 * * *`）；GitHub 定时触发在高峰期可能有几分钟到几十分钟延迟，属于正常现象。需要改时间时改 `.github/workflows/deploy.yml` 里的 cron（UTC = 北京时间 − 8 小时）。
-- **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出账号代号数组与 `notify_mode`（全程不打印 Secret）；`run` Job 用 `fromJSON(...)` 生成矩阵，每个账号一个独立 Job。
+- **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出逗号分隔的账号列表与 `notify_mode`（全程不打印 Secret）；`run` Job 用 `fromJSON(format(...))` 还原为数组生成矩阵，每个账号一个独立 Job。账号列表不用 JSON 数组形式，是因为 GitHub 会误判部分含 `[` `]` 的 Job output 可能包含 Secret 并将其丢弃，导致整个矩阵被静默跳过。
 - **启动错峰**：定时触发时每个 Job 会在执行前随机 `sleep 0~600` 秒（`START_JITTER_SECONDS`），避免同一秒一起请求；手动触发不延迟。
 - **超时与失败隔离**：`fail-fast: false`，单账号失败不影响其他账号；`timeout-minutes: 180`，够 1 小时目标 + 最多 10 分钟延迟 + 收尾；GitHub 单 Job 硬上限为 6 小时。
 - **并发**：`concurrency` 使用 workflow 名分组且 `cancel-in-progress: false`，重叠触发会排队而不是互相取消。GitHub Free 账户最多同时运行 20 个 Job、单次 workflow 最多 256 个矩阵 Job，所以 7 个账号完全无压力。
 - **推送策略**：默认**成功静默，失败立即推送**（标题和正文都带 `[aN]` 前缀与错误原因）；推哪些级别 / 账号、逐条还是合并由 `notify` 控制（见「通知策略 `notify`」）。推送重试已缩短为 2 次、间隔 5 秒，不会像原版（5 次 × 180~360 秒）那样把 Job 拖到超时；推送失败本身不影响任务退出码。
-- **汇总 Job**：仅当 `notify.mode=digest` 时运行。各账号把事件写入 `notify-events/<账号>.json` 并上传临时 artifact（保留 1 天），`digest` Job 下载全部事件、过滤后用 `digest.py` 发送一条汇总；`per_account` / `off` 模式下该 Job 自动跳过。
+- **汇总 Job**：仅当 `notify.mode=digest` 时运行。各账号把事件写入 `notify-events/<账号>.json` 并上传临时 artifact（保留 1 天），`digest` Job 下载全部事件、过滤后用 `digest.py` 发送一条汇总；`per_account` / `off` 模式下该 Job 自动跳过。若某个应运行的账号没有上传事件，`digest` 会为该账号补一条失败事件、输出 `账号事件缺失` 错误并将工作流标记为失败，避免“任务没跑却显示成功”。
 - **推送配置**：`push.method` 支持 `pushplus`、`wxpusher`、`telegram`、`serverchan`、`none`。
   - `pushplus` / `wxpusher` / `serverchan`：填 `token`（PushPlus token / WxPusher appToken 或 SPT / Server酱 SendKey，Server酱兼容 `SCT`、`scx-` 和 `sctp{uid}t...`）。
   - `telegram`：额外填 `chat_id`。
@@ -475,7 +475,7 @@ python run_account.py --accounts-file accounts.json --all
 - **推送没收到 / 推送 Token 泄露风险**
   先看日志里是否有 `push 配置无效` 或 `推送失败` 的 warning；检查 token、chat_id 或渠道设置。代码已避免在日志里输出完整推送 URL / Token；若你自己在别处（群聊、在线工具）粘贴过含 Token 或 Cookie 的内容，请重新生成 / 重置。
 - **配了 `notify.mode=digest` 一直没收到汇总消息？**
-  先确认本轮所有账号的 Job 已结束（含随机延迟，可能超过 1 小时），再看 `Notify digest` Job 日志：① `notify.levels` 是否包含实际发生的级别；② `notify.accounts` 是否排除了这些账号；③ 是否有可用推送渠道（`notify.push` 未配时回退 `defaults.push`）；④ 没有符合过滤条件的事件时不会发消息。可先用 `per_account` 验证同一渠道本身能收到推送。
+  先确认本轮所有账号的 Job 已结束（含随机延迟，可能超过 1 小时），再看 `Notify digest` Job 日志：① `notify.levels` 是否包含实际发生的级别；② `notify.accounts` 是否排除了这些账号；③ 是否有可用推送渠道（`notify.push` 未配时回退 `defaults.push`）；④ 没有符合过滤条件的事件时不会发消息；⑤ 是否出现 `账号事件缺失` 错误——这表示对应账号的 `Run` Job 没有产出事件（被跳过、提前失败或 artifact 上传失败），需要点开该账号 Job 查看原因。可先用 `per_account` 验证同一渠道本身能收到推送。
 - **7 个账号同时失败，免费渠道只收到 5 条？**
   这是渠道额度限制（如 Server酱 Turbo 每天 5 条）。把 `notify.mode` 设为 `digest` 把所有结果合并为 1 条，或更换 WxPusher / PushPlus / Telegram 等渠道。
 - **为什么 Actions 里找不到单独的账号启动时间？**
@@ -485,7 +485,7 @@ python run_account.py --accounts-file accounts.json --all
 
 ## 版本与更新日志
 
-当前版本：**v1.1.0**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
+当前版本：**v1.1.1**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
 
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)：
 
@@ -495,7 +495,7 @@ python run_account.py --accounts-file accounts.json --all
 | 向后兼容的新功能 | 次版本号 +1 | `1.0.0 → 1.1.0` |
 | 修复、文档与工具小改动 | 修订号 +1 | `1.0.0 → 1.0.1` |
 
-每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.1.0`，便于确认当前跑的是哪个版本。
+每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.1.1`，便于确认当前跑的是哪个版本。
 
 升级已有部署只需把仓库更新到新版本（`git pull` 或重新下载源码），配置 Secret 不需要跟着改，除非更新日志里特别说明。
 

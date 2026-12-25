@@ -65,6 +65,30 @@ def filter_events(events, notify):
     return selected
 
 
+def expected_accounts():
+    """digest Job 中由 workflow 传入本轮应运行的账号（逗号分隔）；本地运行为空。"""
+    raw = (os.getenv("EXPECTED_ACCOUNTS") or "").strip()
+    return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def add_missing_events(events, expected):
+    """为未收到事件文件的账号补入失败事件，返回缺失账号列表。"""
+    seen = {event["account"] for event in events}
+    missing = [name for name in expected if name not in seen]
+    for name in missing:
+        events.append(
+            {
+                "account": name,
+                "level": "error",
+                "message": (
+                    f"未收到账号 [{name}] 的运行事件：对应 Job 可能被跳过、提前失败，"
+                    "或事件 artifact 上传失败。"
+                ),
+            }
+        )
+    return missing
+
+
 def build_digest(events, notify):
     """按 notify 过滤并生成 (title, content)；没有符合条件的事件时返回 None。"""
     included = filter_events(events, notify)
@@ -117,11 +141,12 @@ def send_digest(events, notify):
         return False
 
 
-def _write_summary(events, notify):
+def _write_summary(events, notify, missing=None):
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
         return
 
+    missing = missing or []
     included = filter_events(events, notify)
     built = build_digest(events, notify)
     if built is None:
@@ -130,8 +155,19 @@ def _write_summary(events, notify):
         title, content = built
         body = f"### {title}\n\n{content}"
 
+    if missing:
+        body += (
+            f"\n\n⚠️ 未收到以下账号的事件：{', '.join(missing)}"
+            "（对应 Job 可能被跳过、提前失败，或事件 artifact 上传失败；已按失败补入汇总并让工作流失败）。"
+        )
     if events:
-        body += f"\n\n本轮共收集 {len(events)} 条账号事件，过滤后 {len(included)} 条。"
+        if missing:
+            body += (
+                f"\n\n本轮收到 {len(events) - len(missing)} 条账号事件，另补入 "
+                f"{len(missing)} 条缺失事件；过滤后共 {len(included)} 条。"
+            )
+        else:
+            body += f"\n\n本轮共收集 {len(events)} 条账号事件，过滤后 {len(included)} 条。"
     else:
         body += "\n\n没有收到任何账号事件文件。"
 
@@ -160,9 +196,21 @@ def main():
     directory = (os.getenv("NOTIFY_EVENT_DIR") or "notify-events").strip()
     events = load_events(directory)
     logging.info("读取到 %d 条账号事件。", len(events))
+
+    expected = expected_accounts()
+    missing = add_missing_events(events, expected)
+    if missing:
+        detail = (
+            "未收到以下账号的运行事件："
+            + "、".join(missing)
+            + "（对应 Job 可能被跳过、提前失败，或事件 artifact 上传失败）"
+        )
+        logging.error("%s", detail)
+        print(f"::error title=账号事件缺失::{detail}")
+
     send_digest(events, notify)
-    _write_summary(events, notify)
-    return 0
+    _write_summary(events, notify, missing)
+    return 1 if missing else 0
 
 
 if __name__ == "__main__":

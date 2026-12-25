@@ -76,7 +76,7 @@ jobs:
                   notify_mode = raw_mode.strip().lower()
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
-              fp.write("accounts=" + json.dumps(names, ensure_ascii=False) + "\n")
+              fp.write("accounts=" + ",".join(names) + "\n")
               fp.write("notify_mode=" + notify_mode + "\n")
 
           print(f"本次将运行 {len(names)} 个账号：{', '.join(names)}（通知策略：{notify_mode}）")
@@ -85,13 +85,13 @@ jobs:
   run:
     name: Run ${{ matrix.account }}
     needs: setup
-    if: ${{ needs.setup.outputs.accounts != '' && needs.setup.outputs.accounts != '[]' }}
+    if: ${{ needs.setup.outputs.accounts != '' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        account: ${{ fromJSON(needs.setup.outputs.accounts) }}
+        account: ${{ fromJSON(format('["{0}"]', replace(needs.setup.outputs.accounts, ',', '","'))) }}
     steps:
       - name: Set DNS to Google's DNS
         run: |
@@ -124,7 +124,7 @@ jobs:
 
       - name: Upload notify event
         if: ${{ always() && needs.setup.outputs.notify_mode == 'digest' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wxread-notify-${{ matrix.account }}
           path: notify-events/${{ matrix.account }}.json
@@ -152,7 +152,7 @@ jobs:
 
       - name: Download notify events
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: wxread-notify-*
           path: notify-events
@@ -162,6 +162,7 @@ jobs:
         env:
           WXREAD_ACCOUNTS_JSON: ${{ secrets.WXREAD_ACCOUNTS_JSON }}
           NOTIFY_EVENT_DIR: notify-events
+          EXPECTED_ACCOUNTS: ${{ needs.setup.outputs.accounts }}
         run: python digest.py
 
   keepalive:
