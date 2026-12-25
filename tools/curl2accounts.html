@@ -244,6 +244,15 @@
   .push-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .push-title { font-size: 12.5px; font-weight: 600; }
   .push-note { font-size: 11.5px; color: var(--muted); }
+  .checks { display: flex; flex-wrap: wrap; gap: 7px; min-height: 42px; align-items: center; }
+  .checks label {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 38px; padding: 0 11px;
+    border: 1px solid var(--border-strong); border-radius: 10px;
+    background: var(--input-bg); font-size: 12.5px; font-weight: 550;
+    cursor: pointer; user-select: none;
+  }
+  .checks input { width: 15px; height: 15px; margin: 0; padding: 0; accent-color: var(--accent); flex: none; }
 
   /* ── 按钮 ── */
   button {
@@ -523,10 +532,78 @@
         <div id="defaultsMsg" class="msg" role="status"></div>
       </section>
 
-      <!-- 02 添加账号 -->
-      <section class="panel" id="accountPanel" aria-labelledby="h-account">
+      <!-- 02 通知策略 -->
+      <section class="panel" id="notifyPanel" aria-labelledby="h-notify">
         <div class="panel-head">
           <span class="step">02</span>
+          <div>
+            <h2 id="h-notify">通知策略 <span style="color:var(--muted);font-weight:500">notify</span></h2>
+            <p class="sub">控制推送哪些消息、哪些账号，以及逐条推送还是合并成一条。不改则默认逐条推送失败与提醒。</p>
+          </div>
+          <button class="mini" id="resetNotify" type="button" title="恢复逐条推送 error / warning、全部账号">恢复默认策略</button>
+        </div>
+
+        <div class="grid cols-2">
+          <label class="field">
+            <span class="lbl">推送方式 mode</span>
+            <select id="nMode">
+              <option value="per_account">per_account：逐条推送（默认）</option>
+              <option value="digest">digest：全部跑完后合并 1 条</option>
+              <option value="off">off：不推送</option>
+            </select>
+            <span class="fhelp">digest 需等本轮全部账号结束才发出；off 只写 Actions Summary</span>
+          </label>
+          <div class="field">
+            <span class="lbl">通知级别 levels</span>
+            <div class="checks" id="nLevels" role="group" aria-label="通知级别">
+              <label><input type="checkbox" value="error" checked> error 失败</label>
+              <label><input type="checkbox" value="warning" checked> warning 提醒</label>
+              <label><input type="checkbox" value="success"> success 成功</label>
+            </div>
+            <span class="fhelp">每个账号每轮只产生 1 条事件；API Key 降级算 warning，不再重复算成功</span>
+          </div>
+        </div>
+
+        <label class="field" style="margin-top:12px">
+          <span class="lbl">参与通知的账号 <span class="tag">可选</span></span>
+          <input id="nAccounts" type="text" placeholder="留空 = 全部账号；例：a1, a2" autocomplete="off" spellcheck="false">
+          <span class="fhelp">用逗号分隔账号代号；名单外的账号照常运行，只是不发通知</span>
+        </label>
+
+        <div class="push-box">
+          <div class="push-head">
+            <span class="push-title">汇总推送渠道</span>
+            <span class="push-note">可选 · 仅 digest 使用；留空则回退 defaults 的推送</span>
+          </div>
+          <div class="grid cols-2">
+            <label class="field">
+              <span class="lbl">推送方式</span>
+              <select id="nPushMethod">
+                <option value="">使用 defaults.push</option>
+                <option value="none">none：关闭汇总推送</option>
+                <option value="pushplus">pushplus</option>
+                <option value="wxpusher">wxpusher</option>
+                <option value="telegram">telegram</option>
+                <option value="serverchan">serverchan</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="lbl">token</span>
+              <input id="nPushToken" type="text" placeholder="token / SPT / SendKey（SCT… / scx-… / sctp…）" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field" id="nPushChatWrap" hidden>
+              <span class="lbl">chat_id <span class="tag">仅 telegram</span></span>
+              <input id="nPushChat" type="text" placeholder="Telegram chat_id" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
+        </div>
+        <div id="notifyMsg" class="msg" role="status"></div>
+      </section>
+
+      <!-- 03 添加账号 -->
+      <section class="panel" id="accountPanel" aria-labelledby="h-account">
+        <div class="panel-head">
+          <span class="step">03</span>
           <div>
             <h2 id="h-account">添加账号</h2>
             <p class="sub" id="h-account-sub">每个账号粘贴一条自己的 curl；其余字段留空即继承 defaults。</p>
@@ -614,10 +691,10 @@
       </section>
     </div>
 
-    <!-- 03 生成结果 -->
+    <!-- 04 生成结果 -->
     <section class="panel" aria-labelledby="h-result">
       <div class="panel-head">
-        <span class="step">03</span>
+        <span class="step">04</span>
         <div>
           <h2 id="h-result">生成结果</h2>
           <p class="sub">实时同步。复制或下载后写入 GitHub Secret。</p>
@@ -735,6 +812,105 @@
     return d;
   }
 
+  function selectedLevels() {
+    var levels = [];
+    ["error", "warning", "success"].forEach(function (v) {
+      var box = document.querySelector('#nLevels input[value="' + v + '"]');
+      if (box && box.checked) levels.push(v);
+    });
+    return levels;
+  }
+
+  function readNotify() {
+    var mode = $("nMode").value || "per_account";
+    var levels = selectedLevels();
+    var raw = $("nAccounts").value.trim();
+    var accounts = raw ? raw.split(/[，,、\n]+/).map(function (x) { return x.trim(); }).filter(Boolean) : [];
+    var nm = $("nPushMethod").value;
+    var nPush = nm ? buildPush(nm, $("nPushToken").value.trim(), $("nPushChat").value.trim()) : null;
+    var isDefault = mode === "per_account" && levels.join(",") === "error,warning" &&
+      accounts.length === 0 && !nPush;
+    if (isDefault) return null;
+    var obj = { mode: mode, levels: levels };
+    if (accounts.length) obj.accounts = accounts;
+    if (nPush) obj.push = nPush;
+    return obj;
+  }
+
+  function notifyProblem() {
+    var problems = [];
+    var mode = $("nMode").value;
+    if (!selectedLevels().length && mode !== "off") {
+      problems.push("notify.levels 一个都没选，不会推送任何级别；想完全不推送请把 mode 设为 off。");
+    }
+    var raw = $("nAccounts").value.trim();
+    if (raw) {
+      var bad = raw.split(/[，,、\n]+/).map(function (x) { return x.trim(); }).filter(Boolean).filter(function (x) {
+        return !/^[A-Za-z0-9_]{1,20}$/.test(x);
+      });
+      if (bad.length) problems.push("通知账号名单里有非法代号：" + bad.join("、") + "（仅字母、数字、下划线，1~20 位）。");
+    }
+    var nm = $("nPushMethod").value;
+    if (nm && nm !== "none") {
+      if (!$("nPushToken").value.trim()) problems.push("notify.push 选了 " + nm + " 但没填 token，汇总推送会无效。");
+      if (nm === "telegram" && !$("nPushChat").value.trim()) problems.push("notify.push 选了 telegram 但没填 chat_id。");
+    }
+    if (nm && mode !== "digest") problems.push("提示：notify.push 只在 mode=digest 汇总模式生效。");
+    return problems.join(" ");
+  }
+
+  function notifyFormDirty() {
+    return $("nMode").value !== "per_account" ||
+      selectedLevels().join(",") !== "error,warning" ||
+      $("nAccounts").value.trim() !== "" ||
+      $("nPushMethod").value !== "" ||
+      $("nPushToken").value.trim() !== "" ||
+      $("nPushChat").value.trim() !== "";
+  }
+
+  function applyNotify(obj) {
+    $("nMode").value = "per_account";
+    ["error", "warning", "success"].forEach(function (v) {
+      document.querySelector('#nLevels input[value="' + v + '"]').checked = (v === "error" || v === "warning");
+    });
+    $("nAccounts").value = "";
+    $("nPushMethod").value = "";
+    $("nPushToken").value = "";
+    $("nPushChat").value = "";
+    $("nPushChatWrap").hidden = true;
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return "";
+    var warnings = [];
+    if (typeof obj.mode === "string") {
+      if (["per_account", "digest", "off"].indexOf(obj.mode) >= 0) $("nMode").value = obj.mode;
+      else warnings.push("notify.mode=" + obj.mode + " 无效，已按 per_account 处理。");
+    }
+    if (Array.isArray(obj.levels)) {
+      var picked = obj.levels.filter(function (v) { return ["error", "warning", "success"].indexOf(v) >= 0; });
+      ["error", "warning", "success"].forEach(function (v) {
+        document.querySelector('#nLevels input[value="' + v + '"]').checked = picked.indexOf(v) >= 0;
+      });
+      if (picked.length !== obj.levels.length) warnings.push("notify.levels 中有无法识别的值，已忽略。");
+    }
+    if (Array.isArray(obj.accounts)) {
+      var validNames = obj.accounts.filter(function (v) { return typeof v === "string" && /^[A-Za-z0-9_]{1,20}$/.test(v); });
+      $("nAccounts").value = validNames.join(", ");
+      if (validNames.length !== obj.accounts.length) warnings.push("notify.accounts 中有非法代号，已忽略。");
+    }
+    if (obj.push && typeof obj.push === "object" && !Array.isArray(obj.push) && typeof obj.push.method === "string") {
+      var method = obj.push.method;
+      var known = Array.prototype.some.call($("nPushMethod").options, function (o) { return o.value === method; });
+      if (known) {
+        $("nPushMethod").value = method;
+        $("nPushToken").value = typeof obj.push.token === "string" ? obj.push.token : "";
+        $("nPushChat").value = typeof obj.push.chat_id === "string" ? obj.push.chat_id : "";
+        syncPushChat("nPushMethod", "nPushChatWrap");
+      } else {
+        warnings.push("notify.push 的方式 " + method + " 不在可选列表中，已忽略。");
+      }
+    }
+    return warnings.join(" ");
+  }
+
   function defaultsProblem() {
     var d = readDefaults();
     var problems = [];
@@ -753,6 +929,8 @@
     var d = readDefaults();
     var doc = {};
     if (Object.keys(d).length) doc.defaults = d;
+    var n = readNotify();
+    if (n) doc.notify = n;
     doc.accounts = state.accounts;
     return doc;
   }
@@ -831,6 +1009,8 @@
 
     var dp = defaultsProblem();
     setMsg($("defaultsMsg"), dp, dp ? "warn" : "");
+    var np = notifyProblem();
+    setMsg($("notifyMsg"), np, np ? "warn" : "");
     updateHints();
   }
 
@@ -1166,11 +1346,13 @@
       clean[id] = clone(v);
     });
 
-    var hasContent = Object.keys(state.accounts).length > 0 || defaultsFormDirty();
-    if (hasContent && !window.confirm("导入会覆盖当前页面上的 defaults 和账号，确定继续吗？")) return;
+    var hasContent = Object.keys(state.accounts).length > 0 || defaultsFormDirty() || notifyFormDirty();
+    if (hasContent && !window.confirm("导入会覆盖当前页面上的 defaults、notify 和账号，确定继续吗？")) return;
 
     state.accounts = clean;
     applyDefaults(defaults);
+    var notifyRaw = (obj.notify && typeof obj.notify === "object" && !Array.isArray(obj.notify)) ? obj.notify : null;
+    var notifyWarnings = applyNotify(notifyRaw);
     editingId = null;
     clearAccountForm();
     updateEditModeUI();
@@ -1178,8 +1360,11 @@
 
     var count = Object.keys(clean).length;
     var extra = skipped.length ? "，忽略了 " + skipped.length + " 个格式不正确的账号" : "";
-    toast("已导入 " + count + " 个账号" + (skipped.length ? "（有忽略）" : ""), skipped.length ? "warn" : "ok");
-    setMsg($("outMsg"), "已导入 " + count + " 个账号" + extra + "。点击账号代号即可编辑，改完重新复制 / 下载 JSON。", skipped.length ? "warn" : "ok");
+    if (notifyWarnings) extra += "；" + notifyWarnings;
+    var hasWarn = skipped.length > 0 || !!notifyWarnings;
+    if (notifyRaw) extra += "（已载入 notify 策略）";
+    toast("已导入 " + count + " 个账号" + (hasWarn ? "（有忽略）" : ""), hasWarn ? "warn" : "ok");
+    setMsg($("outMsg"), "已导入 " + count + " 个账号" + extra + "。点击账号代号即可编辑，改完重新复制 / 下载 JSON。", hasWarn ? "warn" : "ok");
   }
 
   $("add").addEventListener("click", submitAccount);
@@ -1219,6 +1404,13 @@
     render();
   });
 
+  $("resetNotify").addEventListener("click", function () {
+    applyNotify(null);
+    render();
+    setMsg($("notifyMsg"), "已恢复默认通知策略：逐条推送 error / warning，全部账号。", "ok");
+    toast("已恢复默认通知策略", "ok");
+  });
+
   $("resetDefaults").addEventListener("click", function () {
     $("dReadNum").value = "120";
     $("dDailyTarget").value = "";
@@ -1238,6 +1430,15 @@
   });
   $("pushMethod").addEventListener("change", function () {
     syncPushChat("pushMethod", "pushChatWrap");
+  });
+  $("nPushMethod").addEventListener("change", function () {
+    syncPushChat("nPushMethod", "nPushChatWrap");
+    render();
+  });
+  $("nLevels").addEventListener("change", render);
+  ["nMode", "nAccounts", "nPushToken", "nPushChat"].forEach(function (id) {
+    $(id).addEventListener("input", render);
+    $(id).addEventListener("change", render);
   });
 
   ["dReadNum", "dDailyTarget", "dPinBook", "dPushToken", "dPushChat"].forEach(function (id) {

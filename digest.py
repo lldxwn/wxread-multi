@@ -1,0 +1,169 @@
+# digest.py 汇总通知（notify.mode=digest）：收集各账号事件，过滤后合并为一条推送
+import json
+import logging
+import os
+import re
+from pathlib import Path
+
+from config import load_document_from_env
+from log_utils import setup_logging
+from push import create_notifier
+from version import __version__
+
+LEVEL_ICON = {"error": "❌", "warning": "⚠️", "success": "✅"}
+LEVEL_LABEL = {"error": "失败", "warning": "提醒", "success": "成功"}
+LEVEL_ORDER = ("error", "warning", "success")
+
+
+def _one_line(text):
+    return " / ".join(part.strip() for part in str(text).splitlines() if part.strip())
+
+
+def _account_sort_key(name):
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", name)]
+
+
+def load_events(directory):
+    """读取事件目录中的所有账号事件文件。"""
+    events = []
+    path = Path(directory)
+    if not path.is_dir():
+        logging.info("通知事件目录不存在：%s", directory)
+        return events
+
+    for file in sorted(path.glob("*.json")):
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            logging.warning("忽略无法读取的事件文件 %s：%s", file.name, type(exc).__name__)
+            continue
+        if not isinstance(data, dict):
+            logging.warning("忽略格式不正确的事件文件 %s", file.name)
+            continue
+        account = data.get("account")
+        level = data.get("level")
+        message = data.get("message")
+        if (
+            not isinstance(account, str)
+            or not account
+            or level not in LEVEL_ICON
+            or not isinstance(message, str)
+        ):
+            logging.warning("忽略格式不正确的事件文件 %s", file.name)
+            continue
+        events.append({"account": account, "level": level, "message": message})
+    return events
+
+
+def filter_events(events, notify):
+    selected = [
+        event
+        for event in events
+        if notify.account_selected(event["account"]) and notify.level_selected(event["level"])
+    ]
+    selected.sort(key=lambda event: _account_sort_key(event["account"]))
+    return selected
+
+
+def build_digest(events, notify):
+    """按 notify 过滤并生成 (title, content)；没有符合条件的事件时返回 None。"""
+    included = filter_events(events, notify)
+    if not included:
+        return None
+
+    counts = {level: 0 for level in LEVEL_ORDER}
+    for event in included:
+        counts[event["level"]] += 1
+    summary = " / ".join(
+        f"{counts[level]} {LEVEL_LABEL[level]}" for level in LEVEL_ORDER if counts[level]
+    )
+
+    title = f"[汇总] 微信阅读-{summary}"
+    lines = [f"微信阅读本轮汇总：{summary}"]
+    for event in included:
+        lines.append(
+            f"[{event['account']}] {LEVEL_ICON[event['level']]} {_one_line(event['message'])}"
+        )
+    return title, "\n".join(lines)
+
+
+def send_digest(events, notify):
+    """发送汇总推送；返回是否成功。任何异常都不向上抛出。"""
+    built = build_digest(events, notify)
+    if built is None:
+        logging.info("没有符合 notify 过滤条件的通知事件，跳过汇总推送。")
+        return False
+
+    title, content = built
+    push_cfg = notify.push
+    notifier = create_notifier(push_cfg, account="")
+    if notifier is None:
+        if push_cfg is not None and push_cfg.invalid_reason:
+            logging.warning("汇总推送配置无效，跳过推送。")
+        elif push_cfg is not None and push_cfg.method == "none":
+            logging.info("汇总推送已关闭（push.method=none）。")
+        else:
+            logging.info("未配置推送渠道，跳过汇总推送。")
+        return False
+
+    logging.info("开始汇总推送（%s）...", push_cfg.method)
+    try:
+        ok = notifier.send(content, is_success=False, title=title)
+        if not ok:
+            logging.warning("汇总推送未成功（不影响阅读任务结果）。")
+        return ok
+    except Exception as exc:  # 推送异常绝不向上抛出
+        logging.warning("汇总推送异常（不影响阅读任务结果）：%s", type(exc).__name__)
+        return False
+
+
+def _write_summary(events, notify):
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+
+    included = filter_events(events, notify)
+    built = build_digest(events, notify)
+    if built is None:
+        body = "### 汇总通知\n\n本轮没有符合 `notify` 过滤条件的通知事件。"
+    else:
+        title, content = built
+        body = f"### {title}\n\n{content}"
+
+    if events:
+        body += f"\n\n本轮共收集 {len(events)} 条账号事件，过滤后 {len(included)} 条。"
+    else:
+        body += "\n\n没有收到任何账号事件文件。"
+
+    try:
+        with open(path, "a", encoding="utf-8") as fp:
+            fp.write(body + f"\n\n---\nwxread-multi v{__version__}\n\n")
+    except OSError as exc:
+        logging.warning("写入 Job Summary 失败：%s", type(exc).__name__)
+
+
+def main():
+    setup_logging()
+    try:
+        _, notify = load_document_from_env()
+    except Exception as exc:
+        logging.error("读取配置失败：%s", exc)
+        return 1
+
+    for warning in notify.warnings:
+        logging.warning("配置提醒：%s", warning)
+
+    if notify.mode != "digest":
+        logging.info("当前 notify.mode=%s，不是 digest，跳过汇总推送。", notify.mode)
+        return 0
+
+    directory = (os.getenv("NOTIFY_EVENT_DIR") or "notify-events").strip()
+    events = load_events(directory)
+    logging.info("读取到 %d 条账号事件。", len(events))
+    send_digest(events, notify)
+    _write_summary(events, notify)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

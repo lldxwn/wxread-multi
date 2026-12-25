@@ -93,11 +93,13 @@ class PushNotification:
             logger.info("%d 秒后重试...", PUSH_RETRY_DELAY)
             time.sleep(PUSH_RETRY_DELAY)
 
-    def _title(self, is_success):
-        return f"{self.title_prefix}微信阅读-{'成功' if is_success else '失败'}"
+    LEVEL_LABELS = {"success": "成功", "warning": "提醒", "error": "失败"}
 
-    def push_pushplus(self, content, is_success):
-        title = self._title(is_success)
+    def _title(self, is_success=True, level=""):
+        label = self.LEVEL_LABELS.get(level) or ("成功" if is_success else "失败")
+        return f"{self.title_prefix}微信阅读-{label}"
+
+    def push_pushplus(self, content, title):
         body = json.dumps(
             {"token": self.token, "title": title, "content": content}
         ).encode("utf-8")
@@ -152,13 +154,13 @@ class PushNotification:
             self._retry_sleep(attempt)
         return False
 
-    def push_wxpusher(self, content, is_success):
+    def push_wxpusher(self, content, title):
         # 极简推送使用 POST JSON：GET 路径方式在正文含斜杠（URL 编码后为 %2F）时会返回 HTTP 400
         payload = {
             "spt": self.token,
             "content": content,
             "contentType": 1,
-            "summary": self._title(is_success),
+            "summary": title,
         }
         for attempt in range(1, PUSH_RETRIES + 1):
             try:
@@ -181,9 +183,8 @@ class PushNotification:
                 self._retry_sleep(attempt)
         return False
 
-    def push_serverchan(self, content, is_success):
+    def push_serverchan(self, content, title):
         url = self.server_chan_url
-        title = self._title(is_success)
         body = json.dumps({"title": title, "desp": content}).encode("utf-8")
         for attempt in range(1, PUSH_RETRIES + 1):
             try:
@@ -203,15 +204,16 @@ class PushNotification:
                 self._retry_sleep(attempt)
         return False
 
-    def send(self, content, is_success=True):
+    def send(self, content, is_success=True, level="", title=""):
+        resolved_title = title or self._title(is_success=is_success, level=level)
         if self.method == "pushplus":
-            return self.push_pushplus(content, is_success)
+            return self.push_pushplus(content, resolved_title)
         if self.method == "telegram":
             return self.push_telegram(content)
         if self.method == "wxpusher":
-            return self.push_wxpusher(content, is_success)
+            return self.push_wxpusher(content, resolved_title)
         if self.method == "serverchan":
-            return self.push_serverchan(content, is_success)
+            return self.push_serverchan(content, resolved_title)
         logger.info("未配置可用的推送方式，跳过推送。")
         return False
 

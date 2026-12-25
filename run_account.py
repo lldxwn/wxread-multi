@@ -17,8 +17,8 @@ import time
 
 from config import (
     ConfigError,
-    load_accounts_from_env,
-    load_accounts_from_file,
+    load_document_from_env,
+    load_document_from_file,
 )
 from runner import execute_account
 from version import __version__
@@ -65,9 +65,9 @@ def main(argv=None):
 
     try:
         if args.accounts_file:
-            accounts = load_accounts_from_file(args.accounts_file)
+            accounts, notify = load_document_from_file(args.accounts_file)
         else:
-            accounts = load_accounts_from_env()
+            accounts, notify = load_document_from_env()
     except ConfigError as exc:
         print(f"配置错误：{exc}", file=sys.stderr)
         return 2
@@ -107,7 +107,28 @@ def main(argv=None):
 
     results = []
     for cfg in selected:
-        results.append(execute_account(cfg, push_success=False, write_summary=True))
+        results.append(
+            execute_account(
+                cfg,
+                push_success=False,
+                write_summary=True,
+                notify=notify,
+            )
+        )
+
+    # 本地直接运行（不经 Actions 事件文件）时，digest 模式由本进程直接汇总发送
+    if notify.mode == "digest" and not (os.getenv("WXREAD_NOTIFY_EVENT_FILE") or "").strip():
+        from digest import send_digest
+
+        events = [
+            {
+                "account": item["account"],
+                "level": item["level"],
+                "message": item["notify_text"],
+            }
+            for item in results
+        ]
+        send_digest(events, notify)
 
     if args.all:
         ok_count = sum(1 for item in results if item["ok"])

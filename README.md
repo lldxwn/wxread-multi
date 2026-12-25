@@ -16,6 +16,7 @@
 - **defaults 继承**：`read_num`、`daily_target`、`pin_book`、`push` 可放在 `defaults` 共享，账号只写要覆盖的字段；`curl`、`api_key` 只能按账号配置。
 - **每账号独立 Runner 并行**：workflow 通过 `setup` Job 读取 Secret 生成动态矩阵，每个账号一个 Job（独立虚拟机与出口 IP），`fail-fast: false` 保证一个账号失败不影响其他账号；定时触发时每个 Job 随机延迟 0~10 分钟启动，避免同一秒齐发。
 - **失败推送带账号代号**：失败时推送内容带 `[a3]` 这样的代号；成功默认静默，只在 Actions 的 Job Summary 里记录结果；每个 Job 的日志与推送都做了脱敏，不会输出 Cookie、整份 JSON 或推送 Token。
+- **可配置通知策略 `notify`**：顶层 `notify` 支持逐条推送 / 合并成 1 条 / 关闭，按事件级别（`error`、`warning`、`success`）和账号名单过滤，digest 模式可单独指定单渠道汇总推送。
 - **今日时长智能补差**：配置官方 Skill API Key 后查询今日已读，只补差额，每 5 轮校准一次；未配置时沿用 `read_num` 固定次数逻辑（与旧版一致）。
 - **固定书籍（可选）**：`pin_book: true` 时只读 curl 里的书；解析不到 `b/c` 或连续失败会报错并推送。
 - **Cookie 自动续期**：沿用原版 `renewal` 逻辑，每个账号独立维护自己的 Cookie，互不污染。
@@ -61,7 +62,7 @@
 
 ### 1. 推送通知配置（可选）
 
-多账号模式下**成功默认静默、失败立即推送**，失败消息的标题和正文都会带 `[a1]` 这样的账号代号（如标题 `[a1] 微信阅读-失败`）。不配推送不影响阅读任务，只是失败时只能自己去 Actions 页面看红叉。支持 4 种渠道，填在账号或 `defaults` 的 `push` 对象里：
+多账号模式下默认**成功静默、失败立即推送**；推哪些消息、哪些账号、是否合并成一条由顶层 `notify` 控制（见下文「通知策略 `notify`」）。失败消息的标题和正文都会带 `[a1]` 这样的账号代号（如标题 `[a1] 微信阅读-失败`）。不配推送不影响阅读任务，只是失败时只能自己去 Actions 页面看红叉。支持 4 种渠道，填在账号或 `defaults` 的 `push` 对象里：
 
 | `method` | `token` 填什么 | `chat_id` | 获取地址 / 说明 |
 | --- | --- | --- | --- |
@@ -89,12 +90,21 @@ JSON 写法（`push` 是对象）：
 }
 ```
 
+如果渠道免费额度有限（例如 Server酱每天 5 条），再在顶层加 `notify` 合并整轮结果：
+
+```json
+"notify": {
+  "mode": "digest",
+  "levels": ["error", "warning"]
+}
+```
+
 注意：
 
-- 推送**触发时机**：账号失败（curl 失效、配置错误、连续失败等）立即推送；`api_key` 失效降级时额外推一条 ⚠️ 提醒；成功默认不推送。
+- 推送**触发时机**：默认（`notify` 未配置）在账号失败（curl 失效、配置错误、连续失败等）时立即推送；`api_key` 失效降级时推一条 ⚠️ 提醒；成功默认不推送。可配 `notify.levels` / `notify.accounts` / `notify.mode` 调整，见「通知策略 `notify`」。
 - 想**验证推送是否通**：临时把某个账号的 `curl` 改坏（如删掉末尾一个字符）手动触发一次，收到 `[aX]` 失败消息后改回即可。
-- **Server酱三种 SendKey**：`SCT` 开头是 Server酱 Turbo，消息推到微信服务号；`scx-{uid}-...` 开头是 Server酱 Max，消息推到 SCMax App（需安装 App 并登录）；`sctp{uid}t...` 开头是旧 Server酱³，也推到 App，但官方已公告 2027 Q1 停运，建议改用 `SCT` 或 `scx-`。三种 Key 的账号体系相互独立、不能混用，脚本按前缀自动选择接口（`sctapi.ftqq.com`、`{uid}.max.ft07.com`、`{uid}.push.ft07.com`）。`scx-` Key 区分大小写，请原样粘贴。Turbo 免费版每天 5 条（失败请求也计数），想在微信里直接接收用 `SCT`；想用独立 App 接收用 `scx-`（额度以 Max 控制台为准）。
-- 推送标题和正文都会带账号代号（例如标题 `[a1] 微信阅读-失败`，正文以 `[a1] ...` 开头；PushPlus / Server酱 / WxPusher 摘要均生效）。
+- **Server酱三种 SendKey**：`SCT` 开头是 Server酱 Turbo，消息推到微信服务号；`scx-{uid}-...` 开头是 Server酱 Max，消息推到 SCMax App（需安装 App 并登录）；`sctp{uid}t...` 开头是旧 Server酱³，也推到 App，但官方已公告 2027 Q1 停运，建议改用 `SCT` 或 `scx-`。三种 Key 的账号体系相互独立、不能混用，脚本按前缀自动选择接口（`sctapi.ftqq.com`、`{uid}.max.ft07.com`、`{uid}.push.ft07.com`）。`scx-` Key 区分大小写，请原样粘贴。Turbo 免费版每天 5 条（失败请求也计数），想在微信里直接接收用 `SCT`；想用独立 App 接收用 `scx-`（额度以 Max 控制台为准）。7 个账号同时失败可能超过 5 条，可把 `notify.mode` 设为 `digest` 合并成 1 条，或改用 WxPusher / Telegram 等渠道。
+- 推送标题和正文都会带账号代号（标题按事件类型为 `[a1] 微信阅读-失败`、`[a1] 微信阅读-成功`、`[a1] 微信阅读-提醒`，正文以 `[a1] ...` 开头；PushPlus / Server酱 / WxPusher 摘要均生效）；合并推送标题为 `[汇总] 微信阅读-2 失败 / 1 提醒 / 4 成功`。
 - 配置错误在**加载 JSON 时**就会被拦下（method 不支持、缺 token、telegram 缺 `chat_id`、Server酱 Key 前缀格式不对），记 warning 且该账号不发任何推送请求，不会等到运行时才报错。
 - 旧版单账号模式（本地 / Docker）的对应关系：`PUSH_METHOD` ↔ `method`，`PUSHPLUS_TOKEN` / `WXPUSHER_SPT` / `TELEGRAM_BOT_TOKEN`（加 `TELEGRAM_CHAT_ID`）/ `SERVERCHAN_SPT` ↔ `token`（及 `chat_id`）。
 
@@ -138,10 +148,11 @@ JSON 写法（`push` 是对象）：
 用浏览器打开 `tools/curl2accounts.html`：
 
 1. 在页面最上方 **01 默认配置 defaults** 中确认默认值（已预填 `read_num=120`、`pin_book=false`）。
-2. 在 **02 添加账号** 中填账号代号（如 `a1`）、粘贴 curl，按需覆盖 `read_num`、`daily_target`、`pin_book`、`api_key`、`push`。
-3. 点 **加入 accounts**，代号自动顺延到下一个账号。
-4. 全部添加后，在右侧 **03 生成结果** 点 **复制 JSON** 或 **下载 accounts.json**。页面顶部会显示账号数与体积占 48 KB 的比例。
-5. 后续新增或修改账号可直接在页面继续操作；要修改已导出的配置，点右上角 **导入 JSON** 导入之前的 `accounts.json`，再点击账号代号逐项编辑即可，导入不会丢失其他账号的配置。
+2. 在 **02 通知策略 notify** 中按需设置推送模式、级别、账号范围和汇总渠道；不改则默认逐条推送 `error` + `warning`、全部账号参与。
+3. 在 **03 添加账号** 中填账号代号（如 `a1`）、粘贴 curl，按需覆盖 `read_num`、`daily_target`、`pin_book`、`api_key`、`push`。
+4. 点 **加入 accounts**，代号自动顺延到下一个账号。
+5. 全部添加后，在右侧 **04 生成结果** 点 **复制 JSON** 或 **下载 accounts.json**。页面顶部会显示账号数与体积占 48 KB 的比例。
+6. 后续新增或修改账号可直接在页面继续操作；要修改已导出的配置，点右上角 **导入 JSON** 导入之前的 `accounts.json`，再点击账号代号逐项编辑即可，导入不会丢失其他账号的配置，`notify` 也会一并回填。
 
 JSON 结构与示例（除 `curl` 外全部可选）：
 
@@ -151,6 +162,11 @@ JSON 结构与示例（除 `curl` 外全部可选）：
     "read_num": 120,
     "pin_book": false,
     "push": { "method": "wxpusher", "token": "AT_xxxxxxxx" }
+  },
+  "notify": {
+    "mode": "per_account",
+    "levels": ["error", "warning"],
+    "accounts": ["a1", "a2"]
   },
   "accounts": {
     "a1": {
@@ -186,6 +202,7 @@ JSON 结构与示例（除 `curl` 外全部可选）：
 | `pin_book` | 否 | 是 | `false` | `true` = 只读 curl 里的书；`false` = 原随机书籍/章节逻辑 |
 | `api_key` | 否 | **否** | `""` | 官方 Skill API Key（`wrk-` 开头），仅账号级；误放 defaults 会被忽略并警告 |
 | `push` | 否 | 是 | 不推送 | 推送对象 `{ method, token, chat_id? }`；`{"method":"none"}` 显式关闭该账号推送 |
+| `notify` | 否 | —（顶层） | 逐条 `error`+`warning` | 通知策略对象，与 `defaults` / `accounts` 同级，控制哪些结果、哪些账号、是否合并推送；见下方说明 |
 
 **容错规则**：
 
@@ -193,6 +210,31 @@ JSON 结构与示例（除 `curl` 外全部可选）：
 - `push` 不写 / `null` / 空串 / `{}` → 继承 `defaults.push`；`{"method":"none"}` → 完全不推送且不继承；配置错误（method 不支持、缺 token、telegram 缺 `chat_id`）→ **在加载配置时就判为无效**，记 warning，该账号本次不发送任何推送。
 - 未知字段（如拼错的 `readnum`）、`defaults.api_key` 会记 warning 并忽略。
 - `accounts` 的 key 仅允许 1~20 位字母、数字、下划线（如 `a1`、`user_2`），它会出现在 Actions 的 Job 名和推送里，**不要用微信昵称**。
+
+**通知策略 `notify`（顶层可选）**
+
+`notify` 与 `defaults`、`accounts` 同级；不写时默认 `mode=per_account`、`levels=["error","warning"]`、全部账号，行为与 v1.0.0 一致。它只决定“推什么、怎么合并”，从哪个渠道发仍由 `push` 决定，支持全部四种渠道。
+
+```json
+"notify": {
+  "mode": "digest",
+  "levels": ["error", "warning", "success"],
+  "accounts": ["a1", "a2"],
+  "push": { "method": "wxpusher", "token": "AT_xxxxxxxx" }
+}
+```
+
+| 字段 | 可选值 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `mode` | `per_account` / `digest` / `off` | `per_account` | 逐条推送 / 等本轮所有账号结束后合并成 1 条 / 完全不推送（仍写 Actions Summary） |
+| `levels` | `error`、`warning`、`success` 的任意数组（可为空数组） | `["error","warning"]` | 每账号每轮只产生 1 条事件：失败=`error`；API Key 失效降级=`warning`（不再重复算成功）；正常完成或今日已达标跳过=`success` |
+| `accounts` | 账号代号数组 | 不写 = 全部 | 只有这些账号的结果进入通知；**名单外账号照常运行、照常写日志和 Summary，只是不发通知**；空数组 = 不通知任何账号 |
+| `push` | 单个 push 对象 | 回退 `defaults.push` | 仅 `digest` 使用；只支持单个渠道，不支持同时推送多个渠道 |
+
+- `per_account`：推送仍在每个账号自己的 Job 内发出，失败可立即收到；账号级 `push` > `defaults.push` 的继承规则不变。
+- `digest`：每个账号把自己的事件写入 artifact，等所有矩阵 Job 结束后由新增的 `digest` Job 汇总，按 `notify.accounts` 和 `notify.levels` 过滤后合并成一条，通过 `notify.push`（未配则 `defaults.push`）发送；账号级 `push` 在 digest 模式下不参与。因为要等所有账号跑完（含随机延迟和 1 小时阅读），提醒会延迟到整轮结束。
+- `off`：完全不推送，只写 Actions 日志与 Summary。
+- 配置错误（mode/levels 非法、push 缺 token 等）在加载 JSON 时记 warning 并按默认值或“不推送”处理；汇总模式无可用渠道时只记日志，不影响阅读与退出码。
 
 **`read_num` / `daily_target` / `api_key` 的运行规则**（与原项目语义一致）：
 
@@ -242,11 +284,12 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 ### 6. 运行机制与限制
 
 - **定时**：每天北京时间 03:07（workflow 里是 UTC `7 19 * * *`）；GitHub 定时触发在高峰期可能有几分钟到几十分钟延迟，属于正常现象。需要改时间时改 `.github/workflows/deploy.yml` 里的 cron（UTC = 北京时间 − 8 小时）。
-- **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出账号代号数组（全程不打印 Secret）；`run` Job 用 `fromJSON(...)` 生成矩阵，每个账号一个独立 Job。
+- **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出账号代号数组与 `notify_mode`（全程不打印 Secret）；`run` Job 用 `fromJSON(...)` 生成矩阵，每个账号一个独立 Job。
 - **启动错峰**：定时触发时每个 Job 会在执行前随机 `sleep 0~600` 秒（`START_JITTER_SECONDS`），避免同一秒一起请求；手动触发不延迟。
 - **超时与失败隔离**：`fail-fast: false`，单账号失败不影响其他账号；`timeout-minutes: 180`，够 1 小时目标 + 最多 10 分钟延迟 + 收尾；GitHub 单 Job 硬上限为 6 小时。
 - **并发**：`concurrency` 使用 workflow 名分组且 `cancel-in-progress: false`，重叠触发会排队而不是互相取消。GitHub Free 账户最多同时运行 20 个 Job、单次 workflow 最多 256 个矩阵 Job，所以 7 个账号完全无压力。
-- **推送策略**：多账号模式下**成功默认静默，失败立即推送**（标题和正文都带 `[aN]` 前缀与错误原因）；推送重试已缩短为 2 次、间隔 5 秒，不会像原版（5 次 × 180~360 秒）那样把 Job 拖到超时；推送失败本身不影响任务退出码。
+- **推送策略**：默认**成功静默，失败立即推送**（标题和正文都带 `[aN]` 前缀与错误原因）；推哪些级别 / 账号、逐条还是合并由 `notify` 控制（见「通知策略 `notify`」）。推送重试已缩短为 2 次、间隔 5 秒，不会像原版（5 次 × 180~360 秒）那样把 Job 拖到超时；推送失败本身不影响任务退出码。
+- **汇总 Job**：仅当 `notify.mode=digest` 时运行。各账号把事件写入 `notify-events/<账号>.json` 并上传临时 artifact（保留 1 天），`digest` Job 下载全部事件、过滤后用 `digest.py` 发送一条汇总；`per_account` / `off` 模式下该 Job 自动跳过。
 - **推送配置**：`push.method` 支持 `pushplus`、`wxpusher`、`telegram`、`serverchan`、`none`。
   - `pushplus` / `wxpusher` / `serverchan`：填 `token`（PushPlus token / WxPusher appToken 或 SPT / Server酱 SendKey，Server酱兼容 `SCT`、`scx-` 和 `sctp{uid}t...`）。
   - `telegram`：额外填 `chat_id`。
@@ -263,7 +306,8 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 ├── version.py       # 版本号读取
 ├── CHANGELOG.md     # 更新日志
 ├── reader.py        # 阅读核心：签名、请求、synckey 修复、时长补差
-├── runner.py        # 单账号执行编排：日志、失败通知、GitHub Step Summary
+├── runner.py        # 单账号执行编排：日志、通知策略、GitHub Step Summary
+├── digest.py        # digest 模式汇总通知：收集事件、过滤、单条推送
 ├── run_account.py   # 多账号 CLI 入口（Actions 每个 Job 调用一个账号）
 ├── main.py          # 旧版单账号入口（本地 / Docker 环境变量模式）
 ├── push.py          # 推送（按账号配置创建 notifier，短重试）
@@ -401,7 +445,7 @@ python run_account.py --accounts-file accounts.json --account a1
 python run_account.py --accounts-file accounts.json --all
 ```
 
-> 注意：本地 `--all` 是**顺序执行**，每个账号完整跑完再跑下一个；只有 GitHub Actions 的矩阵模式才是并行。`--jitter N` 可在启动前随机等待 0~N 秒。旧版单账号模式下仍保留“成功也会推送”（与原项目一致）；多账号 GitHub Actions 模式则成功静默、失败推送。
+> 注意：本地 `--all` 是**顺序执行**，每个账号完整跑完再跑下一个；只有 GitHub Actions 的矩阵模式才是并行。`--jitter N` 可在启动前随机等待 0~N 秒。旧版单账号模式下仍保留“成功也会推送”（与原项目一致）；多账号模式由 `notify` 控制（默认成功静默、失败推送）。本地运行 `notify.mode=digest` 时，会在全部选中账号结束后由同一进程直接发送汇总；Actions 中则由独立的 `digest` Job 发送。
 
 ---
 
@@ -430,6 +474,10 @@ python run_account.py --accounts-file accounts.json --all
   curl 的 `--data-raw` 里没有 `b` / `c`，或抓包时不在目标书页面。回到那本书的阅读页重新翻页抓 `read` 请求。
 - **推送没收到 / 推送 Token 泄露风险**
   先看日志里是否有 `push 配置无效` 或 `推送失败` 的 warning；检查 token、chat_id 或渠道设置。代码已避免在日志里输出完整推送 URL / Token；若你自己在别处（群聊、在线工具）粘贴过含 Token 或 Cookie 的内容，请重新生成 / 重置。
+- **配了 `notify.mode=digest` 一直没收到汇总消息？**
+  先确认本轮所有账号的 Job 已结束（含随机延迟，可能超过 1 小时），再看 `Notify digest` Job 日志：① `notify.levels` 是否包含实际发生的级别；② `notify.accounts` 是否排除了这些账号；③ 是否有可用推送渠道（`notify.push` 未配时回退 `defaults.push`）；④ 没有符合过滤条件的事件时不会发消息。可先用 `per_account` 验证同一渠道本身能收到推送。
+- **7 个账号同时失败，免费渠道只收到 5 条？**
+  这是渠道额度限制（如 Server酱 Turbo 每天 5 条）。把 `notify.mode` 设为 `digest` 把所有结果合并为 1 条，或更换 WxPusher / PushPlus / Telegram 等渠道。
 - **为什么 Actions 里找不到单独的账号启动时间？**
   当前采用单 cron 全量触发 + 每个 Job 随机延迟 0~10 分钟，新增账号只需改 JSON，不用改 workflow；如果确实需要让不同账号在早 / 晚不同时段启动，需要另行扩展 workflow 的时段槽位。
 
@@ -437,7 +485,7 @@ python run_account.py --accounts-file accounts.json --all
 
 ## 版本与更新日志
 
-当前版本：**v1.0.0**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
+当前版本：**v1.1.0**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
 
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)：
 
@@ -447,7 +495,7 @@ python run_account.py --accounts-file accounts.json --all
 | 向后兼容的新功能 | 次版本号 +1 | `1.0.0 → 1.1.0` |
 | 修复、文档与工具小改动 | 修订号 +1 | `1.0.0 → 1.0.1` |
 
-每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.0.0`，便于确认当前跑的是哪个版本。
+每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.1.0`，便于确认当前跑的是哪个版本。
 
 升级已有部署只需把仓库更新到新版本（`git pull` 或重新下载源码），配置 Secret 不需要跟着改，除非更新日志里特别说明。
 

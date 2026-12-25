@@ -4,6 +4,26 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)：不兼容的配置或行为调整升主版本号，新增功能升次版本号，修复与文档更新升修订号。
 
+## [1.1.0] - 2026-12-25
+
+### 新增
+
+- **顶层通知策略 `notify`**：支持 `mode`（`per_account` 逐条 / `digest` 合并一条 / `off` 关闭）、`levels`（`error` / `warning` / `success` 任意组合）、`accounts`（只通知指定账号，名单外账号照常运行）和单渠道 `notify.push`（未配置回退 `defaults.push`）。
+- **合并推送（digest）**：workflow 新增 `digest` Job，各账号把事件写入临时 artifact，全部结束后按策略过滤并合并为一条推送；本地 `run_account.py --all` 同样支持直接汇总发送。
+- **推送标题分级**：单账号标题区分 `[a1] 微信阅读-失败` / `[a1] 微信阅读-成功` / `[a1] 微信阅读-提醒`；汇总标题形如 `[汇总] 微信阅读-2 失败 / 1 提醒 / 4 成功`。
+- **生成器通知策略面板**：`tools/curl2accounts.html` 新增 02 通知策略，支持模式、级别、账号名单和汇总渠道的编辑、校验、导入回填与反向编辑；`tools/usage.html` 新增「通知策略 notify」章节。
+
+### 变更
+
+- 每个账号每轮只产生一条结果事件：失败=`error`，API Key 失效降级=`warning`（不再重复算成功），正常完成或跳过=`success`；默认仍为 `per_account` + `error`/`warning`，不写 `notify` 时与 v1.0.0 行为一致。
+- `push.py` 支持传入事件级别与自定义标题；各渠道按标题发送，Telegram 正文保持不变。
+- `config.py` 新增 `parse_document` / `load_document_from_env` 等接口返回 `(accounts, notify)`，原 `parse_accounts` / `load_accounts_from_env` 保持兼容。
+
+### 文档
+
+- `README.md` 与 `tools/usage.html` 补充 `notify` 字段、常见组合、digest 延迟与单渠道限制、免费额度应对和排查步骤。
+- 目录结构补充 `digest.py`；Docker 镜像同步包含该文件。
+
 ## [1.0.0] - 2026-12-25
 
 首个正式版本：基于 [findmover/wxread](https://github.com/findmover/wxread) 改造的多账号版本，保留旧版单账号（本地 / Docker 环境变量）模式。

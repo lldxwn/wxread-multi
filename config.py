@@ -15,10 +15,15 @@ BUILTIN_DAILY_TARGET = 0
 BUILTIN_PIN_BOOK = False
 
 SUPPORTED_PUSH_METHODS = ("pushplus", "wxpusher", "telegram", "serverchan")
+SUPPORTED_NOTIFY_MODES = ("per_account", "digest", "off")
+SUPPORTED_NOTIFY_LEVELS = ("error", "warning", "success")
+DEFAULT_NOTIFY_MODE = "per_account"
+DEFAULT_NOTIFY_LEVELS = ("error", "warning")
 
 ACCOUNT_NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,20}$")
 ALLOWED_DEFAULT_KEYS = {"read_num", "daily_target", "pin_book", "push"}
 ALLOWED_ACCOUNT_KEYS = {"curl", "read_num", "daily_target", "pin_book", "api_key", "push"}
+ALLOWED_NOTIFY_KEYS = {"mode", "levels", "accounts", "push"}
 
 
 class ConfigError(RuntimeError):
@@ -35,6 +40,21 @@ class PushConfig:
     @property
     def enabled(self) -> bool:
         return self.method in SUPPORTED_PUSH_METHODS and not self.invalid_reason
+
+
+@dataclass
+class NotifyConfig:
+    mode: str = DEFAULT_NOTIFY_MODE
+    levels: tuple = DEFAULT_NOTIFY_LEVELS
+    accounts: tuple = None  # None = 全部账号；空 tuple = 不通知任何账号
+    push: PushConfig = field(default_factory=PushConfig)
+    warnings: list = field(default_factory=list)
+
+    def account_selected(self, name):
+        return self.accounts is None or name in self.accounts
+
+    def level_selected(self, level):
+        return level in self.levels
 
 
 @dataclass
@@ -413,8 +433,80 @@ def _parse_account(name, raw_account, defaults, default_push, warnings):
     return cfg
 
 
-def parse_accounts(doc):
-    """把整份 accounts JSON 解析成 AccountConfig 列表。"""
+def _parse_notify(raw, default_push, valid_names, warnings):
+    cfg = NotifyConfig(push=default_push)
+
+    if raw is None:
+        return cfg
+    if not isinstance(raw, dict):
+        warnings.append("notify 必须是对象，已使用默认通知策略（逐条推送 error / warning）")
+        return cfg
+
+    unknown = sorted(k for k in raw if k not in ALLOWED_NOTIFY_KEYS)
+    if unknown:
+        warnings.append("notify 中存在未知字段：" + "、".join(str(k) for k in unknown) + "（已忽略）")
+
+    mode_raw = raw.get("mode")
+    if _is_blank(mode_raw):
+        cfg.mode = DEFAULT_NOTIFY_MODE
+    elif isinstance(mode_raw, str) and mode_raw.strip().lower() in SUPPORTED_NOTIFY_MODES:
+        cfg.mode = mode_raw.strip().lower()
+    else:
+        warnings.append("notify.mode 无效（可用：per_account、digest、off），已按 per_account 处理")
+
+    if "levels" in raw and not _is_blank(raw.get("levels")):
+        levels_raw = raw.get("levels")
+        parsed_levels = None
+        if isinstance(levels_raw, list):
+            normalized = []
+            for item in levels_raw:
+                if isinstance(item, str) and item.strip().lower() in SUPPORTED_NOTIFY_LEVELS:
+                    normalized.append(item.strip().lower())
+                else:
+                    normalized = None
+                    break
+            if normalized is not None:
+                parsed_levels = tuple(level for level in SUPPORTED_NOTIFY_LEVELS if level in normalized)
+        if parsed_levels is not None:
+            cfg.levels = parsed_levels
+        else:
+            warnings.append(
+                "notify.levels 无效（需为 error / warning / success 组成的数组），已使用默认 error+warning"
+            )
+
+    accounts_raw = raw.get("accounts")
+    if "accounts" in raw and not _is_blank(accounts_raw):
+        if not isinstance(accounts_raw, list):
+            warnings.append("notify.accounts 必须是账号代号数组；已忽略账号过滤（按全部账号通知）")
+        else:
+            chosen = []
+            for item in accounts_raw:
+                if not isinstance(item, str) or not ACCOUNT_NAME_RE.fullmatch(item.strip()):
+                    warnings.append(f"notify.accounts 中的 {item!r} 不是合法账号代号，已忽略")
+                    continue
+                name = item.strip()
+                if name not in valid_names:
+                    warnings.append(f"notify.accounts 中的账号 {name} 不存在，已忽略")
+                    continue
+                if name not in chosen:
+                    chosen.append(name)
+            cfg.accounts = tuple(chosen)
+            if not chosen:
+                warnings.append("notify.accounts 没有有效的账号，本轮不会发送任何账号通知")
+
+    if "push" in raw:
+        status, push_cfg, reason = parse_push_obj(raw.get("push"))
+        if status == "valid":
+            cfg.push = push_cfg
+        elif status == "invalid":
+            warnings.append(f"notify.push 配置无效：{reason}；汇总模式将不推送")
+            cfg.push = PushConfig(invalid_reason=reason)
+
+    return cfg
+
+
+def parse_document(doc):
+    """解析整份配置，返回 (accounts, notify)。"""
     if not isinstance(doc, dict):
         raise ConfigError("accounts JSON 顶层必须是对象")
 
@@ -430,6 +522,10 @@ def parse_accounts(doc):
         for key in defaults:
             if key == "api_key":
                 global_warnings.append("defaults.api_key 会被忽略：api_key 只能按账号配置")
+            elif key == "notify":
+                global_warnings.append(
+                    "defaults.notify 会被忽略：notify 是顶层字段，请与 defaults、accounts 同级配置"
+                )
             elif key not in ALLOWED_DEFAULT_KEYS:
                 global_warnings.append(f"defaults 中存在未知字段 {key}（已忽略）")
 
@@ -443,7 +539,6 @@ def parse_accounts(doc):
                 f"defaults.push 配置无效：{reason}；未单独配置推送的账号将不推送"
             )
             default_push = PushConfig(invalid_reason=reason)
-        # missing：保持默认不推送
 
     raw_accounts = doc.get("accounts")
     if not isinstance(raw_accounts, dict) or not raw_accounts:
@@ -458,6 +553,9 @@ def parse_accounts(doc):
         else:
             valid_names.append(name)
 
+    notify = _parse_notify(doc.get("notify"), default_push, valid_names, global_warnings)
+    notify.warnings = list(global_warnings)
+
     accounts = []
     for name in valid_names:
         warnings = list(global_warnings)
@@ -466,35 +564,52 @@ def parse_accounts(doc):
 
     if not accounts:
         raise ConfigError("没有可用的账号配置")
-    return accounts
+    return accounts, notify
 
 
-def load_accounts_from_text(text, source="WXREAD_ACCOUNTS_JSON"):
+def parse_accounts(doc):
+    """兼容旧调用：只返回账号列表。"""
+    return parse_document(doc)[0]
+
+
+def load_document_from_text(text, source="WXREAD_ACCOUNTS_JSON"):
     try:
         doc = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ConfigError(
             f"{source} 不是合法 JSON：{exc.msg}（第 {exc.lineno} 行第 {exc.colno} 列）"
         ) from exc
-    return parse_accounts(doc)
+    return parse_document(doc)
 
 
-def load_accounts_from_file(path):
+def load_accounts_from_text(text, source="WXREAD_ACCOUNTS_JSON"):
+    return load_document_from_text(text, source=source)[0]
+
+
+def load_document_from_file(path):
     try:
         with open(path, "r", encoding="utf-8") as fp:
             text = fp.read()
     except OSError as exc:
         raise ConfigError(f"无法读取账号配置文件：{exc}") from exc
-    return load_accounts_from_text(text, source=path)
+    return load_document_from_text(text, source=path)
 
 
-def load_accounts_from_env():
+def load_accounts_from_file(path):
+    return load_document_from_file(path)[0]
+
+
+def load_document_from_env():
     raw = (os.getenv("WXREAD_ACCOUNTS_JSON") or "").strip()
     if not raw:
         raise ConfigError(
             "未配置 WXREAD_ACCOUNTS_JSON。请在 GitHub Secret 或环境变量中提供账号 JSON。"
         )
-    return load_accounts_from_text(raw, source="WXREAD_ACCOUNTS_JSON")
+    return load_document_from_text(raw, source="WXREAD_ACCOUNTS_JSON")
+
+
+def load_accounts_from_env():
+    return load_document_from_env()[0]
 
 
 # ────────────────────────── 旧版单账号（环境变量） ──────────────────────────

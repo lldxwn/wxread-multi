@@ -344,8 +344,9 @@
       <li><a href="#s6">写入 GitHub Secret</a></li>
       <li><a href="#s7">字段与运行规则</a></li>
       <li><a href="#s8">推送配置</a></li>
-      <li><a href="#s9">常见问题</a></li>
-      <li><a href="#s10">安全提醒</a></li>
+      <li><a href="#s9">通知策略 notify</a></li>
+      <li><a href="#s10">常见问题</a></li>
+      <li><a href="#s11">安全提醒</a></li>
     </ol>
   </nav>
 
@@ -389,6 +390,7 @@
     <h3>继承顺序</h3>
     <pre><code>账号自己的字段  →  defaults  →  脚本内置默认值</code></pre>
     <p><strong>能放进 defaults 的只有 4 个字段：</strong><code>read_num</code>、<code>daily_target</code>、<code>pin_book</code>、<code>push</code>。<code>curl</code> 和 <code>api_key</code> 绑定具体账号，不能放进 defaults。</p>
+    <p>顶层还有两个与 defaults 同级的字段：<code>accounts</code>（全部账号）和 <code>notify</code>（通知策略，控制推哪些消息 / 哪些账号 / 是否合并）。<code>notify</code> 不放进 defaults，详见 <a href="#s9">09 通知策略</a>。</p>
 
     <h3>工具预填的推荐默认值</h3>
     <div class="tw">
@@ -461,8 +463,8 @@
     <p>使用一段时间后，如果某个账号的 cookie 失效或想调整配置，不需要从头重填，也不用删除其他账号：</p>
     <ol class="steps">
       <li>点页面右上角 <strong>导入 JSON</strong>，选择之前从本工具下载的 <code>accounts.json</code>。</li>
-      <li>工具会把 <code>defaults</code> 和所有账号回填到页面：默认配置回到左侧上方，账号以代号标签显示在“03 生成结果”下方。<strong>导入会覆盖当前页面上的内容</strong>；如果页面上已有账号或改动过 defaults，会先弹出确认。</li>
-      <li>在“生成结果”下方点击要修改的<strong>账号代号</strong>（如 <code>a1</code>）。左侧“02”区域会切换为“编辑账号 a1”并回填该账号的全部字段，账号代号为只读。</li>
+      <li>工具会把 <code>defaults</code>、<code>notify</code> 和所有账号回填到页面：默认配置和通知策略回到左侧上方，账号以代号标签显示在“04 生成结果”下方。<strong>导入会覆盖当前页面上的内容</strong>；如果页面上已有账号或改动过 defaults / notify，会先弹出确认。</li>
+      <li>在“生成结果”下方点击要修改的<strong>账号代号</strong>（如 <code>a1</code>）。左侧“03”区域会切换为“编辑账号 a1”并回填该账号的全部字段，账号代号为只读。</li>
       <li>用新抓取的 curl 整段替换原 curl（全选删除后重新粘贴即可），或修改 <code>read_num</code>、<code>api_key</code>、推送方式等其他字段。</li>
       <li>点 <strong>保存修改</strong>，提示保存成功并退出编辑模式；点 <strong>取消编辑</strong> 则放弃本次修改。也可以不保存直接点击另一个账号代号切换（有未保存改动时会弹确认）。</li>
       <li>所有账号改完后，重新点 <strong>复制 JSON</strong> 或 <strong>下载 accounts.json</strong>，再更新 GitHub Secret 即可。</li>
@@ -476,6 +478,10 @@
   "defaults": {
     "read_num": 120,
     "pin_book": false
+  },
+  "notify": {
+    "mode": "per_account",
+    "levels": ["error", "warning"]
   },
   "accounts": {
     "a1": {
@@ -548,6 +554,7 @@
           <tr><td><code>pin_book</code></td><td>否</td><td>是</td><td><code>false</code></td><td>true 只读 curl 里的书；false 走随机书籍逻辑</td></tr>
           <tr><td><code>api_key</code></td><td>否</td><td>否</td><td><code>""</code></td><td>官方 Skill API Key（<code>wrk-</code> 开头），仅账号级</td></tr>
           <tr><td><code>push</code></td><td>否</td><td>是</td><td>不推送</td><td><code>{ method, token, chat_id? }</code>；<code>{"method":"none"}</code> 关闭该账号推送</td></tr>
+          <tr><td><code>notify</code></td><td>否</td><td>—（顶层）</td><td>逐条推 error+warning</td><td>通知策略：<code>mode</code>、<code>levels</code>、<code>accounts</code>、<code>push</code>（仅 digest 用），与账号/推送渠道分离，见第 09 节</td></tr>
         </tbody>
       </table>
     </div>
@@ -615,13 +622,71 @@
       </table>
     </div>
     <div class="callout info">
-      <p>推送成功、失败、关闭或配置无效，都<strong>不会改变阅读任务本身的成败和退出码</strong>。多账号默认建议：所有账号共用 defaults 里的一个渠道，失败时标题和正文都会带上账号代号（如标题 <code>[a3] 微信阅读-失败</code>），成功默认静默，避免每天刷屏。Server酱 Turbo 免费版每天约 5 条（失败请求也计数）：<code>SCT</code> 推到微信；<code>scx-</code> 推到 SCMax App；旧 <code>sctp{uid}t...</code> 推到 Server酱³ App，但官方已公告 2027 Q1 停运。</p>
+      <p>推送成功、失败、关闭或配置无效，都<strong>不会改变阅读任务本身的成败和退出码</strong>。多账号默认建议：所有账号共用 defaults 里的一个渠道，失败时标题和正文都会带上账号代号（如失败标题 <code>[a3] 微信阅读-失败</code>、成功 <code>[a3] 微信阅读-成功</code>、降级提醒 <code>[a3] 微信阅读-提醒</code>），成功默认静默，避免每天刷屏。推哪些消息、是否合并成一条由第 09 节 <code>notify</code> 控制，和渠道无关。Server酱 Turbo 免费版每天约 5 条（失败请求也计数）：<code>SCT</code> 推到微信；<code>scx-</code> 推到 SCMax App；旧 <code>sctp{uid}t...</code> 推到 Server酱³ App，但官方已公告 2027 Q1 停运。</p>
     </div>
   </section>
 
   <!-- 9 -->
   <section class="card" id="s9">
-    <h2><span class="num">09</span>常见问题</h2>
+    <h2><span class="num">09</span>通知策略 notify</h2>
+    <p><code>notify</code> 是 JSON <strong>顶层对象</strong>，与 <code>defaults</code>、<code>accounts</code> 同级，决定“哪些结果要推送、推哪些账号、逐条还是合并”。不写 <code>notify</code> 时默认逐条推送 <code>error</code> 和 <code>warning</code>，全部账号参与。</p>
+    <pre><code>{
+  "defaults": { "push": { "method": "serverchan", "token": "SCT..." } },
+  "notify": {
+    "mode": "digest",
+    "levels": ["error", "warning"],
+    "accounts": ["a1", "a2"],
+    "push": { "method": "wxpusher", "token": "SPT..." }
+  },
+  "accounts": { ... }
+}</code></pre>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>字段</th><th>可选值</th><th>默认</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><code>mode</code></td><td><code>per_account</code> / <code>digest</code> / <code>off</code></td><td><code>per_account</code></td><td>逐条推送 / 等全部账号跑完合并成 1 条 / 完全不推送（只写 Actions Summary）</td></tr>
+          <tr><td><code>levels</code></td><td><code>error</code>、<code>warning</code>、<code>success</code> 的任意数组</td><td><code>["error","warning"]</code></td><td>每个账号每轮只产生 1 条事件：失败=error，API Key 失效降级=warning（不再重复算成功），正常或跳过=success；空数组表示不推任何级别</td></tr>
+          <tr><td><code>accounts</code></td><td>账号代号数组，如 <code>["a1","a2"]</code></td><td>不写 = 全部</td><td>只对这些账号的结果发通知；<strong>名单外的账号照常运行</strong>，只是不推送，结果仍写 Actions 日志与 Summary</td></tr>
+          <tr><td><code>push</code></td><td>单个 push 对象</td><td>回退 <code>defaults.push</code></td><td>仅 <code>digest</code> 汇总时使用；留空就用 defaults 渠道；只支持单个渠道，不支持同时推多个</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>常见组合</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>想要的效果</th><th>notify 配置</th></tr></thead>
+        <tbody>
+          <tr><td>全部账号合并成一条，减少刷屏</td><td><code>{"mode":"digest","levels":["error","warning"]}</code></td></tr>
+          <tr><td>失败立即逐条提醒</td><td><code>{"mode":"per_account","levels":["error","warning"]}</code></td></tr>
+          <tr><td>只推送部分账号</td><td>在上面的基础上加 <code>"accounts":["a1","a2"]</code></td></tr>
+          <tr><td>成功、失败都推</td><td><code>levels:["error","warning","success"]</code>（建议用 digest）</td></tr>
+          <tr><td>只推成功 / 只推失败</td><td><code>levels:["success"]</code> / <code>levels:["error"]</code></td></tr>
+          <tr><td>完全不推送</td><td><code>{"mode":"off"}</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>合并推送长什么样</h3>
+    <pre><code>标题：[汇总] 微信阅读-2 失败 / 1 提醒 / 4 成功
+正文：
+微信阅读本轮汇总：2 失败 / 1 提醒 / 4 成功
+
+[a1] ❌ 微信读书自动阅读失败：curl 中未解析到 cookie...
+[a2] ❌ 微信读书自动阅读失败：无法获取新密钥...
+[a5] ⚠️ API Key 查询今日阅读时长失败，已降级为按 read_num=120 次执行...
+[a3] ✅ 微信读书自动阅读完成。 / 阅读时长：60.0 分钟。</code></pre>
+
+    <div class="callout info">
+      <p><strong>合并推送的代价：</strong><code>digest</code> 必须等本轮所有矩阵 Job 结束（含 0~10 分钟随机延迟和 1 小时阅读），失败提醒会延迟到整轮结束后才发出；想尽快知道失败就用 <code>per_account</code>。汇总消息只走一个渠道（<code>notify.push</code>，未配则回退 <code>defaults.push</code>）；<code>digest</code> 模式下账号级 <code>push</code> 不参与汇总。</p>
+      <p><strong>与渠道无关：</strong>notify 只决定“推什么、怎么合并”，具体从哪发由 <code>push</code> 决定。WxPusher / PushPlus / Telegram / Server酱 都可以配合 <code>digest</code> 或 <code>accounts</code> 过滤使用。</p>
+    </div>
+  </section>
+
+  <!-- 10 -->
+  <section class="card" id="s10">
+    <h2><span class="num">10</span>常见问题</h2>
     <div class="faq">
       <details>
         <summary>提示“没找到 weread.qq.com/web/book/read”？</summary>
@@ -659,12 +724,20 @@
         <summary>已经加入了账号，还能继续加或修改吗？</summary>
         <div class="body"><p>可以。每点一次“加入 accounts”，表单会清空、代号自动顺延；已加入的账号以标签形式显示在结果区下方。点击账号代号可进入编辑模式，点 × 可单独移除。</p></div>
       </details>
+      <details>
+        <summary>7 个账号同时失败，免费渠道提示额度不够 / 只收到 5 条？</summary>
+        <div class="body"><p>这是渠道自身的额度限制（例如 Server酱 Turbo 免费版每天约 5 条）。可以在 JSON 顶层配置 <code>"notify":{"mode":"digest","levels":["error","warning"]}</code>，把整轮所有账号的结果合并成 1 条推送；也可以换成 WxPusher、PushPlus、Telegram 等渠道。两者的关系是：<code>notify</code> 决定推什么和怎么合并，<code>push</code> 决定用哪个渠道。</p></div>
+      </details>
+      <details>
+        <summary>配了 digest 却一直没收到汇总消息？</summary>
+        <div class="body"><p>先确认本轮所有账号的 Job 已结束（含随机延迟，可能超过 1 小时），再检查：① <code>notify.levels</code> 是否包含实际发生的级别；② <code>notify.accounts</code> 是否排除了这些账号；③ 是否有可用推送渠道（<code>notify.push</code> 未配时回退 <code>defaults.push</code>）；④ Actions 里 <code>Notify digest</code> Job 的日志与 Summary。若本轮没有任何事件符合过滤条件，不会发送消息。</p></div>
+      </details>
     </div>
   </section>
 
-  <!-- 10 -->
-  <section class="card" id="s10">
-    <h2><span class="num">10</span>安全提醒</h2>
+  <!-- 11 -->
+  <section class="card" id="s11">
+    <h2><span class="num">11</span>安全提醒</h2>
     <div class="callout danger">
       <p><strong>curl 里包含登录凭证</strong>（<code>wr_vid</code>、<code>wr_skey</code> 等）。请把它当作密码对待：</p>
       <p>· 不要把 curl 或 accounts.json 发到聊天群、论坛或任何在线格式化 / 转义网站；<br>
