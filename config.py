@@ -277,7 +277,14 @@ def parse_push_obj(obj):
         if not token:
             return "invalid", None, f"push 方式为 {method} 但缺少 token"
         if method == "serverchan":
-            if token.lower().startswith("sctp"):
+            if token.lower().startswith("scx-"):
+                if not re.fullmatch(r"scx-[1-9]\d{0,19}-\S+", token):
+                    return (
+                        "invalid",
+                        None,
+                        "Server酱 Max SendKey 格式不正确（应为小写 scx-{uid}-{密钥}，区分大小写）",
+                    )
+            elif token.lower().startswith("sctp"):
                 if not re.fullmatch(r"sctp\d+t\S+", token, re.IGNORECASE):
                     return (
                         "invalid",
@@ -288,7 +295,7 @@ def parse_push_obj(obj):
                 return (
                     "invalid",
                     None,
-                    "Server酱 SendKey 格式不正确（应为 SCT 开头旧的 Turbo，或 sctp{uid}t... 开头的新 Server酱³）",
+                    "Server酱 SendKey 格式不正确（应为 SCT 开头 Turbo、scx-{uid}-... 开头 Max，或 sctp{uid}t... 开头 Server酱³）",
                 )
         chat_raw = obj.get("chat_id")
         if isinstance(chat_raw, str):

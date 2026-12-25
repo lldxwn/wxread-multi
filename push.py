@@ -30,11 +30,16 @@ def _describe_error(exc):
 
 
 SC3_TOKEN_RE = re.compile(r"^sctp(\d+)t", re.IGNORECASE)
+MAX_TOKEN_RE = re.compile(r"^scx-([1-9]\d{0,19})-")
 
 
 def build_serverchan_url(token):
-    """Server酱 SendKey 自动选择接口：旧 Turbo(SCT) / 新 Server酱³(sctp{uid}t...)"""
+    """Server酱 SendKey 自动选择接口：Turbo(SCT) / Server酱³(sctp) / Server酱 Max(scx-<uid>-...)"""
     token = (token or "").strip()
+    max_match = MAX_TOKEN_RE.match(token)
+    if max_match:
+        # Max 使用专属推送域名，Key 区分大小写，不能转小写
+        return f"https://{max_match.group(1)}.max.ft07.com/{token}.send"
     match = SC3_TOKEN_RE.match(token)
     if match:
         return f"https://{match.group(1)}.push.ft07.com/send/{token}.send"

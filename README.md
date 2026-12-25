@@ -66,7 +66,7 @@
 | `pushplus` | PushPlus 的 token | 不需要 | <https://www.pushplus.plus/uc.html>（微信扫码登录 → 「一对一推送」页面里的 token） |
 | `wxpusher` | WxPusher 的 appToken 或 SPT | 不需要 | <https://wxpusher.zjiecode.com/docs/#/?id=获取spt>（文档里有“获取 SPT”步骤；也可以在 <https://wxpusher.zjiecode.com/admin/> 建应用后拿 appToken） |
 | `telegram` | Bot Token（BotFather 给的） | **必填**，目标会话 / 群的 chat_id | 机器人创建与 chat_id 获取：<https://www.nodeseek.com/post-22475-1> |
-| `serverchan` | Server酱 SendKey（旧版 `SCT` 开头，或新版 `sctp{uid}t...` 开头，自动识别） | 不需要 | 旧版 Turbo（推微信）：<https://sct.ftqq.com/sendkey>；新版 Server酱³（推 App）：<https://sc3.ft07.com> |
+| `serverchan` | Server酱 SendKey（`SCT` 开头 Turbo、`scx-` 开头 Max，或 `sctp{uid}t...` 开头旧 Server酱³，自动识别） | 不需要 | Turbo（推微信）：<https://sct.ftqq.com/sendkey>；Max（推 App）：<https://max.ft07.com>；旧 Server酱³（`sctp`）已公告 2027 Q1 停运 |
 | `none` | — | — | 显式关闭该账号推送（不继承 `defaults.push`） |
 
 JSON 写法（`push` 是对象）：
@@ -76,7 +76,7 @@ JSON 写法（`push` 是对象）：
 | pushplus | `{ "method": "pushplus", "token": "xxxxxxxx" }` |
 | wxpusher | `{ "method": "wxpusher", "token": "AT_xxxxxxxx" }` |
 | telegram | `{ "method": "telegram", "token": "123456:ABC-DEF...", "chat_id": "-1001234567890" }` |
-| serverchan | `{ "method": "serverchan", "token": "SCTxxxxxxxx" }` 或 `{ "method": "serverchan", "token": "sctp1txxxxxxxx" }` |
+| serverchan | `{ "method": "serverchan", "token": "SCTxxxxxxxx" }`、`{ "method": "serverchan", "token": "scx-1024-xxxxxxxxxxxxxxxxxxxxxxxx" }` 或 `{ "method": "serverchan", "token": "sctp1txxxxxxxx" }` |
 | 不推送 | `{ "method": "none" }` |
 
 最省事的配法：在 `defaults.push` 里放一个渠道，所有账号共用，失败消息中的 `[aN]` 帮你区分是哪个号：
@@ -91,7 +91,7 @@ JSON 写法（`push` 是对象）：
 
 - 推送**触发时机**：账号失败（curl 失效、配置错误、连续失败等）立即推送；`api_key` 失效降级时额外推一条 ⚠️ 提醒；成功默认不推送。
 - 想**验证推送是否通**：临时把某个账号的 `curl` 改坏（如删掉末尾一个字符）手动触发一次，收到 `[aX]` 失败消息后改回即可。
-- **Server酱两种 SendKey**：`SCT` 开头是旧版 Server酱 Turbo，消息推到微信服务号；`sctp{uid}t...` 开头是新版 Server酱³，消息推到 Server酱³ / Max App（需安装 App 并用同一账号登录接收）。两种 Key 不能混用，脚本会按前缀自动选择接口（`sctapi.ftqq.com` 或 `{uid}.push.ft07.com`）。免费额度约每天 5 条，新账号有 7 天试用；如果要在微信里接收，请使用 `SCT` 开头的 Turbo Key。
+- **Server酱三种 SendKey**：`SCT` 开头是 Server酱 Turbo，消息推到微信服务号；`scx-{uid}-...` 开头是 Server酱 Max，消息推到 SCMax App（需安装 App 并登录）；`sctp{uid}t...` 开头是旧 Server酱³，也推到 App，但官方已公告 2027 Q1 停运，建议改用 `SCT` 或 `scx-`。三种 Key 的账号体系相互独立、不能混用，脚本按前缀自动选择接口（`sctapi.ftqq.com`、`{uid}.max.ft07.com`、`{uid}.push.ft07.com`）。`scx-` Key 区分大小写，请原样粘贴。Turbo 免费版每天 5 条（失败请求也计数），想在微信里直接接收用 `SCT`；想用独立 App 接收用 `scx-`（额度以 Max 控制台为准）。
 - 推送标题和正文都会带账号代号（例如标题 `[a1] 微信阅读-失败`，正文以 `[a1] ...` 开头；PushPlus / Server酱 / WxPusher 摘要均生效）。
 - 配置错误在**加载 JSON 时**就会被拦下（method 不支持、缺 token、telegram 缺 `chat_id`、Server酱 Key 前缀格式不对），记 warning 且该账号不发任何推送请求，不会等到运行时才报错。
 - 旧版单账号模式（本地 / Docker）的对应关系：`PUSH_METHOD` ↔ `method`，`PUSHPLUS_TOKEN` / `WXPUSHER_SPT` / `TELEGRAM_BOT_TOKEN`（加 `TELEGRAM_CHAT_ID`）/ `SERVERCHAN_SPT` ↔ `token`（及 `chat_id`）。
@@ -246,7 +246,7 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 - **并发**：`concurrency` 使用 workflow 名分组且 `cancel-in-progress: false`，重叠触发会排队而不是互相取消。GitHub Free 账户最多同时运行 20 个 Job、单次 workflow 最多 256 个矩阵 Job，所以 7 个账号完全无压力。
 - **推送策略**：多账号模式下**成功默认静默，失败立即推送**（标题和正文都带 `[aN]` 前缀与错误原因）；推送重试已缩短为 2 次、间隔 5 秒，不会像原版（5 次 × 180~360 秒）那样把 Job 拖到超时；推送失败本身不影响任务退出码。
 - **推送配置**：`push.method` 支持 `pushplus`、`wxpusher`、`telegram`、`serverchan`、`none`。
-  - `pushplus` / `wxpusher` / `serverchan`：填 `token`（PushPlus token / WxPusher appToken 或 SPT / Server酱 SendKey，Server酱兼容 `SCT` 旧 Key 和 `sctp{uid}t...` 新 Key）。
+  - `pushplus` / `wxpusher` / `serverchan`：填 `token`（PushPlus token / WxPusher appToken 或 SPT / Server酱 SendKey，Server酱兼容 `SCT`、`scx-` 和 `sctp{uid}t...`）。
   - `telegram`：额外填 `chat_id`。
   - 所有账号可共用 `defaults.push` 一个渠道，失败消息里的 `[aN]` 用于区分账号；某个账号想不接收推送就写 `{"method":"none"}`。
 - **Keepalive**：保留 `keepalive` Job，防止公开仓库 60 天无活动导致定时任务被禁用。
