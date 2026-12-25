@@ -21,10 +21,16 @@ from config import (
     load_accounts_from_file,
 )
 from runner import execute_account
+from version import __version__
 
 
 def build_parser():
     parser = argparse.ArgumentParser(description="wxread 多账号运行入口")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"wxread-multi {__version__}",
+    )
     parser.add_argument(
         "--accounts-file",
         help="accounts.json 路径（不传则读取环境变量 WXREAD_ACCOUNTS_JSON）",
@@ -90,6 +96,8 @@ def main(argv=None):
             file=sys.stderr,
         )
         return 2
+
+    print(f"wxread-multi v{__version__}", flush=True)
 
     jitter = _resolve_jitter(args.jitter)
     if jitter > 0:

@@ -5,6 +5,7 @@ import os
 from log_utils import setup_logging
 from push import create_notifier
 from reader import AccountError, run_reading
+from version import __version__
 
 
 def _display_name(cfg):
@@ -49,6 +50,8 @@ def _write_step_summary(cfg, result):
 
     if cfg.warnings:
         lines += ["", "配置提醒："] + [f"- {w}" for w in cfg.warnings]
+
+    lines += ["", "---", f"wxread-multi v{__version__}"]
 
     try:
         with open(path, "a", encoding="utf-8") as fp:

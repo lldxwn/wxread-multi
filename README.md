@@ -1,5 +1,7 @@
 # wxread-multi 多账号版（GitHub Actions 矩阵并行）
 
+[![version](https://img.shields.io/github/v/release/lldxwn/wxread-multi?label=version)](https://github.com/lldxwn/wxread-multi/releases) [![workflow](https://github.com/lldxwn/wxread-multi/actions/workflows/deploy.yml/badge.svg)](https://github.com/lldxwn/wxread-multi/actions/workflows/deploy.yml) [![Changelog](https://img.shields.io/badge/CHANGELOG-view-blue)](CHANGELOG.md)
+
 基于 [findmover/wxread](https://github.com/findmover/wxread) 改造（仓库名 `wxread-multi`），在保留原单账号功能（本地 / Docker 环境变量模式）的基础上，新增**多账号集中配置 + 每个账号独立 Job 并行运行**。同时提供两个离线网页小工具，用来生成和配置多账号 JSON。
 
 > 🔗 **在线使用**：配置生成器 <https://lldxwn.github.io/wxread-multi/tools/curl2accounts.html> ｜ 使用教程 <https://lldxwn.github.io/wxread-multi/tools/usage.html>（也可下载到本地离线使用，见下文）
@@ -257,6 +259,9 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 ```text
 .
 ├── config.py        # 配置模型：多账号 JSON 解析、defaults 继承、旧版环境变量加载
+├── VERSION          # 项目版本号（唯一来源）
+├── version.py       # 版本号读取
+├── CHANGELOG.md     # 更新日志
 ├── reader.py        # 阅读核心：签名、请求、synckey 修复、时长补差
 ├── runner.py        # 单账号执行编排：日志、失败通知、GitHub Step Summary
 ├── run_account.py   # 多账号 CLI 入口（Actions 每个 Job 调用一个账号）
@@ -427,6 +432,24 @@ python run_account.py --accounts-file accounts.json --all
   先看日志里是否有 `push 配置无效` 或 `推送失败` 的 warning；检查 token、chat_id 或渠道设置。代码已避免在日志里输出完整推送 URL / Token；若你自己在别处（群聊、在线工具）粘贴过含 Token 或 Cookie 的内容，请重新生成 / 重置。
 - **为什么 Actions 里找不到单独的账号启动时间？**
   当前采用单 cron 全量触发 + 每个 Job 随机延迟 0~10 分钟，新增账号只需改 JSON，不用改 workflow；如果确实需要让不同账号在早 / 晚不同时段启动，需要另行扩展 workflow 的时段槽位。
+
+---
+
+## 版本与更新日志
+
+当前版本：**v1.0.0**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
+
+版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)：
+
+| 变化类型 | 版本号变化 | 示例 |
+| --- | --- | --- |
+| 不兼容的配置或行为调整 | 主版本号 +1 | `1.0.0 → 2.0.0` |
+| 向后兼容的新功能 | 次版本号 +1 | `1.0.0 → 1.1.0` |
+| 修复、文档与工具小改动 | 修订号 +1 | `1.0.0 → 1.0.1` |
+
+每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.0.0`，便于确认当前跑的是哪个版本。
+
+升级已有部署只需把仓库更新到新版本（`git pull` 或重新下载源码），配置 Secret 不需要跟着改，除非更新日志里特别说明。
 
 ---
 
