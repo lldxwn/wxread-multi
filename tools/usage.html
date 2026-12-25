@@ -325,7 +325,7 @@
 <main class="doc">
   <div class="hero">
     <h1>curl → accounts.json 使用教程</h1>
-    <p class="lead">从抓取每个账号的 curl，到填好 defaults、添加账号、生成 JSON，再到写入 GitHub Secret 的完整流程。</p>
+    <p class="lead">从抓取每个账号的 curl，到填好 defaults、添加账号、生成 JSON，再到写入 GitHub Secret 的完整流程；也支持导入已导出的 JSON 反向编辑。</p>
   </div>
 
   <div class="callout info">
@@ -340,7 +340,7 @@
       <li><a href="#s2">抓取每个账号的 curl</a></li>
       <li><a href="#s3">设置默认配置 defaults</a></li>
       <li><a href="#s4">添加账号</a></li>
-      <li><a href="#s5">导出与校验 JSON</a></li>
+      <li><a href="#s5">导出、导入与校验 JSON</a></li>
       <li><a href="#s6">写入 GitHub Secret</a></li>
       <li><a href="#s7">字段与运行规则</a></li>
       <li><a href="#s8">推送配置</a></li>
@@ -449,13 +449,27 @@
 
   <!-- 5 -->
   <section class="card" id="s5">
-    <h2><span class="num">05</span>导出与校验 JSON</h2>
+    <h2><span class="num">05</span>导出、导入与校验 JSON</h2>
     <p>右侧“生成结果”实时显示整份 JSON，顶部会统计账号数、字节数和占 GitHub 单条 Secret 上限（48 KB）的比例。</p>
     <ul>
-      <li><strong>复制 JSON</strong>：把整份 JSON 复制到剪贴板，直接贴进 GitHub Secret。</li>
-      <li><strong>下载 accounts.json</strong>：下载文件保存到本地，便于留档或用命令行写入。</li>
+      <li><strong>复制 JSON</strong>：把整份 JSON 复制到剪贴板，直接贴进 GitHub Secret。复制成功后页面底部会弹出“复制成功”提示。</li>
+      <li><strong>下载 accounts.json</strong>：下载文件保存到本地，便于留档、后续导入编辑，或用命令行写入。</li>
       <li><strong>清空全部账号</strong>：只清空账号，defaults 保留。</li>
     </ul>
+
+    <h3>导入 JSON 反向编辑（修改过期 curl 等）</h3>
+    <p>使用一段时间后，如果某个账号的 cookie 失效或想调整配置，不需要从头重填，也不用删除其他账号：</p>
+    <ol class="steps">
+      <li>点页面右上角 <strong>导入 JSON</strong>，选择之前从本工具下载的 <code>accounts.json</code>。</li>
+      <li>工具会把 <code>defaults</code> 和所有账号回填到页面：默认配置回到左侧上方，账号以代号标签显示在“03 生成结果”下方。<strong>导入会覆盖当前页面上的内容</strong>；如果页面上已有账号或改动过 defaults，会先弹出确认。</li>
+      <li>在“生成结果”下方点击要修改的<strong>账号代号</strong>（如 <code>a1</code>）。左侧“02”区域会切换为“编辑账号 a1”并回填该账号的全部字段，账号代号为只读。</li>
+      <li>用新抓取的 curl 整段替换原 curl（全选删除后重新粘贴即可），或修改 <code>read_num</code>、<code>api_key</code>、推送方式等其他字段。</li>
+      <li>点 <strong>保存修改</strong>，提示保存成功并退出编辑模式；点 <strong>取消编辑</strong> 则放弃本次修改。也可以不保存直接点击另一个账号代号切换（有未保存改动时会弹确认）。</li>
+      <li>所有账号改完后，重新点 <strong>复制 JSON</strong> 或 <strong>下载 accounts.json</strong>，再更新 GitHub Secret 即可。</li>
+    </ol>
+    <div class="callout info">
+      <p><strong>导入格式：</strong>支持本工具导出的完整 JSON（<code>{ "defaults": {...}, "accounts": {...} }</code>），也支持只包含账号映射的 JSON。若文件不是合法 JSON、找不到 <code>accounts</code>，或账号代号格式不合法，会给出错误 / 警告提示；被忽略的账号不会写入结果。</p>
+    </div>
 
     <h3>结构长什么样</h3>
     <pre><code>{
@@ -635,15 +649,15 @@
       </details>
       <details>
         <summary>cookie 过期 / 某个账号失败怎么办？</summary>
-        <div class="body"><p>用那个账号重新登录网页版、重新翻页抓一次 curl，在生成器里移除旧账号（点代号旁的 ×），再用同一代号重新添加并加入 accounts，重新复制 JSON 更新 Secret。其他账号的配置不受影响。</p></div>
+        <div class="body"><p>用那个账号重新登录网页版、重新翻页抓一次 curl；然后在生成器右上角点 <strong>导入 JSON</strong> 导入之前的 <code>accounts.json</code> → 点击该账号代号进入编辑 → 用新 curl 替换旧 curl → 点 <strong>保存修改</strong> → 重新复制 / 下载 JSON 并更新 Secret。其他账号的配置不用动。</p></div>
       </details>
       <details>
         <summary>改了 defaults，之前加的账号会变吗？</summary>
         <div class="body"><p>会。账号节点只记录你显式填过的字段，没有填的字段在运行时继承 defaults，所以改 defaults 后右侧 JSON 会立刻反映到所有未覆盖该字段的账号上。</p></div>
       </details>
       <details>
-        <summary>已经加入了账号，还能继续加吗？</summary>
-        <div class="body"><p>可以。每点一次“加入 accounts”，表单会清空、代号自动顺延；已加入的账号以标签形式显示在结果区下方，可单独移除。</p></div>
+        <summary>已经加入了账号，还能继续加或修改吗？</summary>
+        <div class="body"><p>可以。每点一次“加入 accounts”，表单会清空、代号自动顺延；已加入的账号以标签形式显示在结果区下方。点击账号代号可进入编辑模式，点 × 可单独移除。</p></div>
       </details>
     </div>
   </section>
@@ -658,7 +672,7 @@
          · 只通过 GitHub Secret 保存整份 JSON，且仓库若为公开，不要在任何 workflow 步骤里打印它；<br>
          · 若怀疑泄露，立即在微信读书网页版退出重新登录，使旧 cookie 失效后重新抓取。</p>
     </div>
-    <p>本工具本身不联网，页面不会保存你输入的内容；关闭页面后数据即从内存消失，未下载的配置需要重新填写。</p>
+    <p>本工具本身不联网，页面不会保存你输入的内容；导入的 JSON 文件同样只在本地浏览器里读取。关闭页面后数据即从内存消失，未下载的配置需要重新填写，建议改完及时下载 <code>accounts.json</code> 留档。</p>
   </section>
 
   <footer class="docfoot">

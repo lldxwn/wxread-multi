@@ -27,7 +27,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `tools/curl2accounts.html` | **curl → accounts.json 生成器**：把浏览器复制出来的多行 curl 自动合并为一行并完成 JSON 转义，按账号填写可选字段，实时预览并导出整份 JSON，同时显示体积占 GitHub 48 KB Secret 上限的比例 |
+| `tools/curl2accounts.html` | **curl → accounts.json 生成器**：把浏览器复制出来的多行 curl 自动合并为一行并完成 JSON 转义，按账号填写可选字段，实时预览并导出整份 JSON，同时显示体积占 GitHub 48 KB Secret 上限的比例；支持**导入已导出的 `accounts.json` 反向编辑**（逐账号修改 curl / 字段后重新导出） |
 | `tools/usage.html` | **详细使用教程**：从抓包、设置 defaults、添加账号、导出，到写入 GitHub Secret 的完整图文步骤，以及字段规则、推送说明和常见问题 |
 
 ### 在线直接使用（已启用 GitHub Pages）
@@ -45,6 +45,7 @@
 2. 用浏览器打开 `curl2accounts.html`（手机、电脑的布局均已适配）。
 3. 按 `usage.html` 的步骤抓取每个账号的 curl，粘贴进生成器 → 点“加入 accounts” → 复制或下载 `accounts.json`。
 4. 生成的 JSON 直接写入 GitHub Secret `WXREAD_ACCOUNTS_JSON`。
+5. 后续需要修改（例如某个账号 cookie 过期）：打开生成器 → 点右上角 **导入 JSON** 选择之前下载的 `accounts.json` → 在“生成结果”下方点击账号代号 → 替换该账号的 curl 或修改其他字段 → 点 **保存修改** → 逐个切换其他账号编辑 → 重新复制或下载 JSON 更新 Secret。详细步骤见 [`tools/usage.html`](tools/usage.html)。
 
 > 网页里已经预填了推荐默认值：`read_num = 120`（约 1 小时）、`pin_book = false`，其余字段不设。工具会校验 curl 是否属于 `weread.qq.com/web/book/read`、账号代号格式、推送参数是否完整等。
 >
@@ -136,6 +137,7 @@ JSON 写法（`push` 是对象）：
 2. 在 **02 添加账号** 中填账号代号（如 `a1`）、粘贴 curl，按需覆盖 `read_num`、`daily_target`、`pin_book`、`api_key`、`push`。
 3. 点 **加入 accounts**，代号自动顺延到下一个账号。
 4. 全部添加后，在右侧 **03 生成结果** 点 **复制 JSON** 或 **下载 accounts.json**。页面顶部会显示账号数与体积占 48 KB 的比例。
+5. 后续新增或修改账号可直接在页面继续操作；要修改已导出的配置，点右上角 **导入 JSON** 导入之前的 `accounts.json`，再点击账号代号逐项编辑即可，导入不会丢失其他账号的配置。
 
 JSON 结构与示例（除 `curl` 外全部可选）：
 
@@ -235,7 +237,7 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 
 ### 6. 运行机制与限制
 
-- **定时**：每天北京时间 01:07（workflow 里是 UTC `7 17 * * *`）；GitHub 定时触发在高峰期可能有几分钟到几十分钟延迟，属于正常现象。需要改时间时改 `.github/workflows/deploy.yml` 里的 cron（UTC = 北京时间 − 8 小时）。
+- **定时**：每天北京时间 03:07（workflow 里是 UTC `7 19 * * *`）；GitHub 定时触发在高峰期可能有几分钟到几十分钟延迟，属于正常现象。需要改时间时改 `.github/workflows/deploy.yml` 里的 cron（UTC = 北京时间 − 8 小时）。
 - **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出账号代号数组（全程不打印 Secret）；`run` Job 用 `fromJSON(...)` 生成矩阵，每个账号一个独立 Job。
 - **启动错峰**：定时触发时每个 Job 会在执行前随机 `sleep 0~600` 秒（`START_JITTER_SECONDS`），避免同一秒一起请求；手动触发不延迟。
 - **超时与失败隔离**：`fail-fast: false`，单账号失败不影响其他账号；`timeout-minutes: 180`，够 1 小时目标 + 最多 10 分钟延迟 + 收尾；GitHub 单 Job 硬上限为 6 小时。
@@ -414,7 +416,7 @@ python run_account.py --accounts-file accounts.json --all
 - **某个账号失败会拖累其他账号吗？**
   不会。矩阵设置 `fail-fast: false`，各账号是独立 Job，失败只影响该账号自己的 Job 状态与推送；Job Summary 会列出各账号结果。
 - **提示 `curl 中未解析到 cookie` 或运行时报 `-2012` / `-2013`**
-  说明 curl 复制不完整或登录态已失效。重新登录该账号网页版 → 抓取新的 `read` curl → 用生成器替换该账号节点 → 重新 `gh secret set` 更新 Secret。
+  说明 curl 复制不完整或登录态已失效。重新登录该账号网页版 → 抓取新的 `read` curl → 用生成器右上角 **导入 JSON** 导入之前的 `accounts.json` → 点击该账号代号 → 用新 curl 替换旧 curl 并 **保存修改** → 重新复制 / 下载 JSON → 更新 GitHub Secret。其他账号的配置不受影响。
 - **`daily_target` 配了，但阅读时长没有按目标停**
   先看是否有“已降级为按 read_num 执行”的 ⚠️ 推送或日志 warning：这通常说明该账号的 `api_key` 已失效，本次只按 `read_num` 跑了（不会中途校准）；重新获取 Key 并更新 JSON 即可恢复。若从未配置 `api_key`，则按原项目语义只按 `read_num` 执行。
 - **配置了 `pin_book: true` 但启动报错**

@@ -119,7 +119,7 @@
   }
   .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .top-actions { display: flex; gap: 10px; align-items: center; flex: none; }
-  a.btn {
+  a.btn, button.btn {
     display: inline-flex; align-items: center; gap: 7px;
     height: 38px; padding: 0 14px;
     border-radius: 10px;
@@ -132,8 +132,8 @@
     transition: border-color .15s, color .15s, box-shadow .15s;
     white-space: nowrap;
   }
-  a.btn:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 4px 14px -8px rgba(37, 99, 235, .45); }
-  a.btn svg { color: var(--accent); }
+  a.btn:hover, button.btn:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 4px 14px -8px rgba(37, 99, 235, .45); }
+  a.btn svg, button.btn svg { color: var(--accent); }
 
   /* ── 布局 ── */
   main {
@@ -217,6 +217,7 @@
     background-size: 12px 8px;
   }
   textarea { padding: 10px 12px; resize: vertical; }
+  input[readonly] { background-color: var(--chip); color: var(--muted); cursor: default; }
   input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
   input:focus, select:focus, textarea:focus {
     border-color: var(--accent);
@@ -243,7 +244,6 @@
   .push-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   .push-title { font-size: 12.5px; font-weight: 600; }
   .push-note { font-size: 11.5px; color: var(--muted); }
-  .push-box .field + .field { margin-top: 10px; }
 
   /* ── 按钮 ── */
   button {
@@ -329,27 +329,74 @@
   }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .chip {
-    display: inline-flex; align-items: center; gap: 2px;
+    display: inline-flex; align-items: center;
     background: var(--chip);
     border: 1px solid var(--border);
     border-radius: 999px;
-    padding: 2px 3px 2px 11px;
+    padding: 2px;
     font-size: 12px;
     font-weight: 550;
   }
-  .chip button {
+  .chip .chip-name {
+    height: 26px; padding: 0 7px 0 9px;
+    border: none; background: transparent;
+    color: var(--text); font-size: 12px; font-weight: 550;
+    border-radius: 999px;
+    display: inline-flex; align-items: center;
+  }
+  .chip .chip-name:hover { color: var(--accent); background: var(--accent-soft); }
+  .chip .chip-remove {
     height: 24px; width: 24px; padding: 0;
     border: none; background: transparent;
     color: var(--muted); font-size: 15px; line-height: 1;
     border-radius: 999px;
     display: grid; place-items: center;
   }
-  .chip button:hover { color: var(--err); background: var(--err-bg); }
+  .chip .chip-remove:hover { color: var(--err); background: var(--err-bg); }
+  .chip.editing { border-color: var(--accent); background: var(--accent-soft); }
+  .chip.editing .chip-name { color: var(--accent); }
+  .chips-note { margin: 8px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
   .empty { font-size: 12.5px; color: var(--muted); }
+
+  .edit-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 9px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    background: var(--accent-tint);
+    border-radius: 10px;
+    font-size: 12.5px;
+  }
+  .edit-banner b { color: var(--accent); }
 
   .footnote { margin-top: 22px; text-align: center; font-size: 12px; color: var(--muted); }
   .footnote a { color: var(--accent); text-decoration: none; }
   .footnote a:hover { text-decoration: underline; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    transform: translate(-50%, 12px);
+    max-width: min(520px, calc(100vw - 32px));
+    padding: 11px 18px;
+    border-radius: 16px;
+    background: #101828;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.45;
+    text-align: center;
+    box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease;
+    z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.ok { background: #067647; }
+  .toast.warn { background: #b54708; }
+  .toast.err { background: #b42318; }
 
   /* ── 响应式 ── */
   @media (max-width: 920px) {
@@ -365,8 +412,8 @@
     .logo { width: 40px; height: 40px; border-radius: 12px; }
     .badges { padding-left: 0; }
     .topbar { gap: 12px; }
-    .top-actions { width: 100%; }
-    .top-actions a.btn { width: 100%; justify-content: center; }
+    .top-actions { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .top-actions a.btn, .top-actions button.btn { width: 100%; justify-content: center; }
     .panel { padding: 15px 14px 17px; border-radius: 14px; }
     .grid.cols-2, .grid.cols-3 { grid-template-columns: 1fr; }
     input[type="text"], input[type="number"], select, textarea { font-size: 16px; }
@@ -401,6 +448,11 @@
       </div>
     </div>
     <div class="top-actions">
+      <button class="btn" id="importBtn" type="button" title="导入之前下载的 accounts.json，逐账号修改后重新导出">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        导入 JSON
+      </button>
+      <input id="importFile" type="file" accept=".json,application/json" hidden>
       <a class="btn" href="usage.html" target="_blank" rel="noopener">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.2 9.2a2.9 2.9 0 1 1 4.1 2.6c-.8.4-1.3 1-1.3 1.9"/><path d="M12 17h.01"/></svg>
         使用教程
@@ -472,13 +524,18 @@
       </section>
 
       <!-- 02 添加账号 -->
-      <section class="panel" aria-labelledby="h-account">
+      <section class="panel" id="accountPanel" aria-labelledby="h-account">
         <div class="panel-head">
           <span class="step">02</span>
           <div>
             <h2 id="h-account">添加账号</h2>
-            <p class="sub">每个账号粘贴一条自己的 curl；其余字段留空即继承 defaults。</p>
+            <p class="sub" id="h-account-sub">每个账号粘贴一条自己的 curl；其余字段留空即继承 defaults。</p>
           </div>
+        </div>
+
+        <div id="editBanner" class="edit-banner" hidden>
+          <span>正在编辑账号 <b id="editBannerId">a1</b>，改完点「保存修改」；点击右侧其他账号可切换。</span>
+          <button class="mini" id="cancelEdit" type="button">取消编辑</button>
         </div>
 
         <div class="grid cols-2">
@@ -577,10 +634,12 @@
 
       <textarea id="out" class="mono" readonly spellcheck="false" aria-label="生成的 JSON"></textarea>
       <div class="chips" id="chips"></div>
+      <p class="chips-note" id="chipsNote">点击账号代号可编辑该账号；点 × 移除。修改后记得重新复制 / 下载 JSON 并更新 GitHub Secret。</p>
 
       <div class="hint">
         写入位置：GitHub 仓库 <b>Settings → Secrets and variables → Actions → New repository secret</b>，名称
-        <code>WXREAD_ACCOUNTS_JSON</code>，值粘贴上面的整份 JSON。
+        <code>WXREAD_ACCOUNTS_JSON</code>，值粘贴上面的整份 JSON。<br>
+        后续修改已有配置（如 cookie 过期）：点右上角 <b>导入 JSON</b> 选择之前下载的文件 → 点击账号代号逐项编辑 → 重新复制或下载。
       </div>
       <div class="actions">
         <button id="clearAll" class="danger-ghost" type="button">清空全部账号</button>
@@ -594,12 +653,37 @@
   </p>
 </div>
 
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
 <script>
 (function () {
   "use strict";
 
   var state = { accounts: {} };
+  var editingId = null;
+  var editBaseline = "";
+  var toastTimer = null;
   var $ = function (id) { return document.getElementById(id); };
+
+  function toast(text, kind) {
+    var el = $("toast");
+    el.textContent = text || "";
+    el.className = "toast show" + (kind ? " " + kind : "");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.className = "toast" + (kind ? " " + kind : "");
+    }, 2200);
+  }
+
+  function clone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function numVal(v) {
+    if (typeof v === "number" && isFinite(v)) return String(v);
+    if (typeof v === "string" && /^\d+$/.test(v.trim())) return v.trim();
+    return "";
+  }
 
   function normalizeCurl(raw) {
     var lines = raw.replace(/\r/g, "").split("\n");
@@ -716,17 +800,28 @@
     } else {
       ids.forEach(function (id) {
         var chip = document.createElement("span");
-        chip.className = "chip";
-        var label = document.createElement("span");
-        label.textContent = id;
-        chip.appendChild(label);
+        chip.className = "chip" + (id === editingId ? " editing" : "");
+        var nameBtn = document.createElement("button");
+        nameBtn.type = "button";
+        nameBtn.className = "chip-name";
+        nameBtn.textContent = id;
+        nameBtn.title = "点击编辑 " + id;
+        nameBtn.setAttribute("aria-label", "编辑账号 " + id);
+        nameBtn.addEventListener("click", function () { startEdit(id); });
+        chip.appendChild(nameBtn);
         var btn = document.createElement("button");
         btn.type = "button";
+        btn.className = "chip-remove";
         btn.title = "移除 " + id;
         btn.setAttribute("aria-label", "移除 " + id);
         btn.textContent = "×";
         btn.addEventListener("click", function () {
           delete state.accounts[id];
+          if (editingId === id) {
+            editingId = null;
+            clearAccountForm();
+            updateEditModeUI();
+          }
           render();
         });
         chip.appendChild(btn);
@@ -750,75 +845,152 @@
     return "a" + (max + 1);
   }
 
-  function addAccount() {
+  function clearAccountForm() {
+    $("curlIn").value = "";
+    $("readNum").value = "";
+    $("dailyTarget").value = "";
+    $("apiKey").value = "";
+    $("pinBook").value = "";
+    $("pushMethod").value = "";
+    $("pushToken").value = "";
+    $("pushChat").value = "";
+    $("pushChatWrap").hidden = true;
+    $("accId").readOnly = false;
+    $("accId").value = nextId();
+    editBaseline = "";
+  }
+
+  function formValues() {
+    return {
+      accId: $("accId").value,
+      curl: $("curlIn").value,
+      readNum: $("readNum").value,
+      dailyTarget: $("dailyTarget").value,
+      apiKey: $("apiKey").value,
+      pinBook: $("pinBook").value,
+      pushMethod: $("pushMethod").value,
+      pushToken: $("pushToken").value,
+      pushChat: $("pushChat").value
+    };
+  }
+
+  function isAccountFormDirty() {
+    if (editingId) {
+      return JSON.stringify(formValues()) !== editBaseline;
+    }
+    return !!( $("curlIn").value.trim() || $("readNum").value.trim() ||
+      $("dailyTarget").value.trim() || $("apiKey").value.trim() ||
+      $("pinBook").value || $("pushMethod").value ||
+      $("pushToken").value.trim() || $("pushChat").value.trim() );
+  }
+
+  function updateEditModeUI() {
+    var editing = !!editingId;
+    $("editBanner").hidden = !editing;
+    $("editBannerId").textContent = editing ? editingId : "";
+    $("add").textContent = editing ? "保存修改" : "加入 accounts";
+    $("h-account").textContent = editing ? "编辑账号 " + editingId : "添加账号";
+    $("h-account-sub").textContent = editing
+      ? "修改 curl 或其他字段后点「保存修改」；点击右侧其他账号代号可切换，未保存的改动会提示确认。"
+      : "每个账号粘贴一条自己的 curl；其余字段留空即继承 defaults。";
+  }
+
+  function fillAccountForm(node, id) {
+    var warning = "";
+    $("accId").value = id;
+    $("accId").readOnly = true;
+    $("curlIn").value = node.curl || "";
+    $("readNum").value = numVal(node.read_num);
+    $("dailyTarget").value = numVal(node.daily_target);
+    $("apiKey").value = typeof node.api_key === "string" ? node.api_key : "";
+    $("pinBook").value = typeof node.pin_book === "boolean" ? String(node.pin_book) : "";
+
+    var pm = "";
+    var token = "";
+    var chat = "";
+    if (node.push && typeof node.push === "object") {
+      if (typeof node.push.method === "string") pm = node.push.method;
+      token = typeof node.push.token === "string" ? node.push.token : "";
+      chat = typeof node.push.chat_id === "string" ? node.push.chat_id : "";
+    }
+    $("pushMethod").value = pm;
+    if ($("pushMethod").value !== pm) {
+      warning = "账号 " + id + " 的推送方式 " + pm + " 不在可选列表中，请重新选择推送方式（不选则保存后继承 defaults）。";
+      $("pushMethod").value = "";
+      $("pushChatWrap").hidden = true;
+    } else {
+      syncPushChat("pushMethod", "pushChatWrap");
+    }
+    $("pushToken").value = token;
+    $("pushChat").value = chat;
+    return warning;
+  }
+
+  function startEdit(id) {
+    if (!state.accounts[id] || editingId === id) return;
+    if (isAccountFormDirty()) {
+      if (!window.confirm("当前表单有未保存的内容，切换到编辑 " + id + " 会丢弃这些修改，继续吗？")) return;
+    }
+    editingId = id;
+    var warning = fillAccountForm(state.accounts[id], id);
+    editBaseline = JSON.stringify(formValues());
+    updateEditModeUI();
+    render();
+    setMsg($("formMsg"), warning || "", warning ? "warn" : "");
+    if (window.matchMedia && window.matchMedia("(max-width: 920px)").matches) {
+      var panel = $("accountPanel");
+      if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function cancelEdit() {
+    editingId = null;
+    clearAccountForm();
+    updateEditModeUI();
     setMsg($("formMsg"), "", "");
-    var id = $("accId").value.trim();
-    if (!/^[A-Za-z0-9_]{1,20}$/.test(id)) {
-      setMsg($("formMsg"), "账号代号只能是 1~20 位字母、数字、下划线，例如 a1。", "err");
-      $("accId").focus();
-      return;
-    }
-    if (state.accounts[id]) {
-      setMsg($("formMsg"), "代号 " + id + " 已存在，请换一个（或先在右侧移除）。", "err");
-      $("accId").focus();
-      return;
-    }
+    render();
+  }
+
+  function collectAccountNode(existing) {
     var rawCurl = $("curlIn").value;
-    if (!rawCurl.trim()) {
-      setMsg($("formMsg"), "请先粘贴 curl。", "err");
-      $("curlIn").focus();
-      return;
-    }
+    if (!rawCurl.trim()) return { error: "请先粘贴 curl。", focus: "curlIn" };
     var curl = normalizeCurl(rawCurl);
     if (!/weread\.qq\.com\/web\/book\/read/.test(curl)) {
-      setMsg($("formMsg"), "这段 curl 里没找到 weread.qq.com/web/book/read，确认复制的是 read 接口请求。", "err");
-      return;
+      return { error: "这段 curl 里没找到 weread.qq.com/web/book/read，确认复制的是 read 接口请求。" };
     }
-
-    var node = { curl: curl };
 
     var rn = intOrNull($("readNum").value);
-    if (rn !== null && isNaN(rn)) {
-      setMsg($("formMsg"), "read_num 需要是非负整数。", "err");
-      return;
-    }
-    if (rn !== null && rn <= 0) {
-      setMsg($("formMsg"), "read_num 必须大于 0。", "err");
-      return;
-    }
-    if (rn !== null) node.read_num = rn;
+    if (rn !== null && isNaN(rn)) return { error: "read_num 需要是非负整数。", focus: "readNum" };
+    if (rn !== null && rn <= 0) return { error: "read_num 必须大于 0。", focus: "readNum" };
 
     var dt = intOrNull($("dailyTarget").value);
-    if (dt !== null && isNaN(dt)) {
-      setMsg($("formMsg"), "daily_target 需要是非负整数（分钟）。", "err");
-      return;
-    }
-    if (dt !== null) node.daily_target = dt;
-
-    var pin = $("pinBook").value;
-    if (pin === "true" || pin === "false") node.pin_book = pin === "true";
-
-    var ak = $("apiKey").value.trim();
-    if (ak) node.api_key = ak;
+    if (dt !== null && isNaN(dt)) return { error: "daily_target 需要是非负整数（分钟）。", focus: "dailyTarget" };
 
     var pm = $("pushMethod").value;
     if (pm && pm !== "none") {
       var token = $("pushToken").value.trim();
-      if (!token) {
-        setMsg($("formMsg"), "推送方式选了 " + pm + "，需要填 token；若不想推送请选 none。", "err");
-        return;
-      }
+      if (!token) return { error: "推送方式选了 " + pm + "，需要填 token；若不想推送请选 none。", focus: "pushToken" };
       if (pm === "telegram" && !$("pushChat").value.trim()) {
-        setMsg($("formMsg"), "telegram 需要填 chat_id。", "err");
-        return;
+        return { error: "telegram 需要填 chat_id。", focus: "pushChat" };
       }
-    }
-    if (pm) {
-      var p = buildPush(pm, $("pushToken").value.trim(), $("pushChat").value.trim());
-      if (p) node.push = p;
     }
 
-    state.accounts[id] = node;
+    var node = existing ? clone(existing) : {};
+    node.curl = curl;
+    if (rn !== null) node.read_num = rn; else delete node.read_num;
+    if (dt !== null) node.daily_target = dt; else delete node.daily_target;
+
+    var pin = $("pinBook").value;
+    if (pin === "true" || pin === "false") node.pin_book = pin === "true"; else delete node.pin_book;
+
+    var ak = $("apiKey").value.trim();
+    if (ak) node.api_key = ak; else delete node.api_key;
+
+    if (pm) {
+      node.push = buildPush(pm, $("pushToken").value.trim(), $("pushChat").value.trim());
+    } else {
+      delete node.push;
+    }
 
     var warnings = [];
     var d = readDefaults();
@@ -830,22 +1002,45 @@
     if (typeof effTarget === "number" && effTarget > 0 && !ak) {
       warnings.push("daily_target 已填但该账号没有 api_key，按原脚本语义目标不会生效（仍按 read_num 执行）。");
     }
+    return { node: node, warnings: warnings };
+  }
 
-    // 清空账号级字段，代号自动顺延
-    $("curlIn").value = "";
-    $("readNum").value = "";
-    $("dailyTarget").value = "";
-    $("apiKey").value = "";
-    $("pinBook").value = "";
-    $("pushMethod").value = "";
-    $("pushToken").value = "";
-    $("pushChat").value = "";
-    $("pushChatWrap").hidden = true;
-    $("accId").value = nextId();
+  function submitAccount() {
+    setMsg($("formMsg"), "", "");
+    var id = $("accId").value.trim();
+    if (!/^[A-Za-z0-9_]{1,20}$/.test(id)) {
+      setMsg($("formMsg"), "账号代号只能是 1~20 位字母、数字、下划线，例如 a1。", "err");
+      $("accId").focus();
+      return;
+    }
+    if (!editingId && state.accounts[id]) {
+      setMsg($("formMsg"), "代号 " + id + " 已存在，请换一个（或直接点击该账号代号编辑）。", "err");
+      $("accId").focus();
+      return;
+    }
+    if (editingId && id !== editingId) id = editingId;
+    var wasEditing = !!editingId;
+    var existing = wasEditing ? state.accounts[editingId] : null;
+
+    var res = collectAccountNode(existing);
+    if (res.error) {
+      setMsg($("formMsg"), res.error, "err");
+      if (res.focus) $(res.focus).focus();
+      return;
+    }
+
+    state.accounts[id] = res.node;
+    editingId = null;
+    clearAccountForm();
+    updateEditModeUI();
     render();
 
-    if (warnings.length) {
-      setMsg($("formMsg"), "已加入 " + id + "，但注意：" + warnings.join(" "), "warn");
+    if (res.warnings.length) {
+      setMsg($("formMsg"), (wasEditing ? "已保存 " + id + "，但注意：" : "已加入 " + id + "，但注意：") + res.warnings.join(" "), "warn");
+      if (wasEditing) toast("已保存 " + id + "（有提醒）", "warn");
+    } else if (wasEditing) {
+      setMsg($("formMsg"), "已保存 " + id + " 的修改，可以点击其他账号继续编辑。", "ok");
+      toast("已保存 " + id, "ok");
     } else {
       setMsg($("formMsg"), "已加入 " + id + "，可以继续粘贴下一个账号。", "ok");
     }
@@ -856,10 +1051,12 @@
     var text = $("out").value;
     if (!Object.keys(state.accounts).length) {
       setMsg($("outMsg"), "还没有账号，暂时没有可复制的内容。", "warn");
+      toast("还没有账号，没有可复制的内容", "warn");
       return;
     }
     function done(ok) {
       setMsg($("outMsg"), ok ? "已复制到剪贴板，直接粘贴到 GitHub Secret 即可。" : "复制失败，请长按 / 全选文本框手动复制。", ok ? "ok" : "err");
+      toast(ok ? "复制成功" : "复制失败，请手动复制", ok ? "ok" : "err");
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () { done(true); }, function () {
@@ -892,11 +1089,120 @@
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     setMsg($("outMsg"), "已开始下载 accounts.json。", "ok");
+    toast("已开始下载 accounts.json", "ok");
   }
 
-  $("add").addEventListener("click", addAccount);
+  function defaultsFormDirty() {
+    return $("dReadNum").value !== "120" || $("dDailyTarget").value !== "" ||
+      $("dPinBook").value !== "false" || $("dPushMethod").value !== "" ||
+      $("dPushToken").value !== "" || $("dPushChat").value !== "";
+  }
+
+  function applyDefaults(d) {
+    $("dReadNum").value = "";
+    $("dDailyTarget").value = "";
+    $("dPinBook").value = "false";
+    $("dPushMethod").value = "";
+    $("dPushToken").value = "";
+    $("dPushChat").value = "";
+    $("dPushChatWrap").hidden = true;
+    if (!d) return;
+    var rn = numVal(d.read_num);
+    if (rn) $("dReadNum").value = rn;
+    var dt = numVal(d.daily_target);
+    if (dt) $("dDailyTarget").value = dt;
+    if (typeof d.pin_book === "boolean") $("dPinBook").value = String(d.pin_book);
+    if (d.push && typeof d.push === "object" && typeof d.push.method === "string" && d.push.method !== "none") {
+      var method = d.push.method;
+      var known = Array.prototype.some.call($("dPushMethod").options, function (o) { return o.value === method; });
+      $("dPushMethod").value = known ? method : "";
+      $("dPushToken").value = typeof d.push.token === "string" ? d.push.token : "";
+      $("dPushChat").value = typeof d.push.chat_id === "string" ? d.push.chat_id : "";
+      syncPushChat("dPushMethod", "dPushChatWrap");
+    }
+  }
+
+  function handleImport(raw) {
+    var obj;
+    try {
+      obj = JSON.parse(raw);
+    } catch (e) {
+      toast("导入失败：不是合法的 JSON 文件", "err");
+      setMsg($("outMsg"), "导入失败：JSON 语法错误，请确认选择的是 accounts.json。", "err");
+      return;
+    }
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+      toast("导入失败：JSON 顶层应为对象", "err");
+      setMsg($("outMsg"), "导入失败：JSON 顶层应为 { defaults, accounts } 结构。", "err");
+      return;
+    }
+    var accounts = null;
+    var defaults = null;
+    if (obj.accounts && typeof obj.accounts === "object" && !Array.isArray(obj.accounts)) {
+      accounts = obj.accounts;
+      if (obj.defaults && typeof obj.defaults === "object" && !Array.isArray(obj.defaults)) defaults = obj.defaults;
+    } else {
+      var keys = Object.keys(obj);
+      var looksLikeAccounts = keys.length > 0 && keys.every(function (k) {
+        var v = obj[k];
+        return v && typeof v === "object" && !Array.isArray(v) && typeof v.curl === "string";
+      });
+      if (looksLikeAccounts) accounts = obj;
+    }
+    if (!accounts) {
+      toast("导入失败：没找到 accounts 配置", "err");
+      setMsg($("outMsg"), "导入失败：没找到 accounts 字段，确认文件是本工具导出的 accounts.json。", "err");
+      return;
+    }
+
+    var clean = {};
+    var skipped = [];
+    Object.keys(accounts).forEach(function (id) {
+      var v = accounts[id];
+      if (!/^[A-Za-z0-9_]{1,20}$/.test(id) || !v || typeof v !== "object" || Array.isArray(v)) {
+        skipped.push(id);
+        return;
+      }
+      clean[id] = clone(v);
+    });
+
+    var hasContent = Object.keys(state.accounts).length > 0 || defaultsFormDirty();
+    if (hasContent && !window.confirm("导入会覆盖当前页面上的 defaults 和账号，确定继续吗？")) return;
+
+    state.accounts = clean;
+    applyDefaults(defaults);
+    editingId = null;
+    clearAccountForm();
+    updateEditModeUI();
+    render();
+
+    var count = Object.keys(clean).length;
+    var extra = skipped.length ? "，忽略了 " + skipped.length + " 个格式不正确的账号" : "";
+    toast("已导入 " + count + " 个账号" + (skipped.length ? "（有忽略）" : ""), skipped.length ? "warn" : "ok");
+    setMsg($("outMsg"), "已导入 " + count + " 个账号" + extra + "。点击账号代号即可编辑，改完重新复制 / 下载 JSON。", skipped.length ? "warn" : "ok");
+  }
+
+  $("add").addEventListener("click", submitAccount);
   $("copy").addEventListener("click", copyOut);
   $("download").addEventListener("click", downloadOut);
+  $("cancelEdit").addEventListener("click", cancelEdit);
+
+  $("importBtn").addEventListener("click", function () { $("importFile").click(); });
+  $("importFile").addEventListener("change", function () {
+    var input = $("importFile");
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      handleImport(String(reader.result || ""));
+      input.value = "";
+    };
+    reader.onerror = function () {
+      toast("读取文件失败", "err");
+      input.value = "";
+    };
+    reader.readAsText(file);
+  });
 
   $("clearAll").addEventListener("click", function () {
     if (!Object.keys(state.accounts).length) {
@@ -905,7 +1211,11 @@
     }
     if (!window.confirm("确定清空所有已加入的账号吗？defaults 会保留。")) return;
     state.accounts = {};
+    editingId = null;
+    clearAccountForm();
+    updateEditModeUI();
     setMsg($("outMsg"), "已清空全部账号。", "ok");
+    toast("已清空全部账号", "ok");
     render();
   });
 
@@ -938,7 +1248,7 @@
   $("curlIn").addEventListener("keydown", function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
-      addAccount();
+      submitAccount();
     }
   });
 
@@ -946,6 +1256,7 @@
   $("dReadNum").value = "120";
   $("dPinBook").value = "false";
   $("accId").value = "a1";
+  updateEditModeUI();
   render();
 })();
 </script>

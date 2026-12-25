@@ -7,8 +7,8 @@ concurrency:
 
 on:
   schedule:
-    # 每天北京时间 01:07（UTC 前一天 17:07），避开 GitHub Actions 整点高峰
-    - cron: '7 17 * * *'
+    # 每天北京时间 03:07（UTC 前一天 19:07），避开 GitHub Actions 整点高峰
+    - cron: '7 19 * * *'
   workflow_dispatch:
     inputs:
       account:
