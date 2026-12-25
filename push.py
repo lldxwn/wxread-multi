@@ -97,11 +97,20 @@ class PushNotification:
 
     def _title(self, is_success=True, level=""):
         label = self.LEVEL_LABELS.get(level) or ("成功" if is_success else "失败")
-        return f"{self.title_prefix}微信阅读-{label}"
+        if self.title_prefix:
+            # 多账号：精简标题，避免 App 通知卡片里被截断，如 [a1] 失败
+            return f"{self.title_prefix}{label}"
+        # 旧版单账号模式（无账号代号）保留原来的品牌前缀
+        return f"微信阅读-{label}"
 
     def push_pushplus(self, content, title):
         body = json.dumps(
-            {"token": self.token, "title": title, "content": content}
+            {
+                "token": self.token,
+                "title": title,
+                "content": content,
+                "template": "markdown",
+            }
         ).encode("utf-8")
         for attempt in range(1, PUSH_RETRIES + 1):
             try:
@@ -159,7 +168,7 @@ class PushNotification:
         payload = {
             "spt": self.token,
             "content": content,
-            "contentType": 1,
+            "contentType": 3,
             "summary": title,
         }
         for attempt in range(1, PUSH_RETRIES + 1):

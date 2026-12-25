@@ -15,10 +15,6 @@ LEVEL_LABEL = {"error": "失败", "warning": "提醒", "success": "成功"}
 LEVEL_ORDER = ("error", "warning", "success")
 
 
-def _one_line(text):
-    return " / ".join(part.strip() for part in str(text).splitlines() if part.strip())
-
-
 def _account_sort_key(name):
     return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", name)]
 
@@ -82,7 +78,7 @@ def add_missing_events(events, expected):
                 "account": name,
                 "level": "error",
                 "message": (
-                    f"未收到账号 [{name}] 的运行事件：对应 Job 可能被跳过、提前失败，"
+                    "未收到该账号的运行事件：对应 Job 可能被跳过、提前失败，"
                     "或事件 artifact 上传失败。"
                 ),
             }
@@ -90,8 +86,82 @@ def add_missing_events(events, expected):
     return missing
 
 
-def build_digest(events, notify):
-    """按 notify 过滤并生成 (title, content)；没有符合条件的事件时返回 None。"""
+def _message_lines(message):
+    lines = [line.strip() for line in str(message).splitlines() if line.strip()]
+    return lines or ["（无详情）"]
+
+
+def _grouped(included):
+    return [
+        (level, [event for event in included if event["level"] == level])
+        for level in LEVEL_ORDER
+        if any(event["level"] == level for event in included)
+    ]
+
+
+def _summary_title(counts):
+    """通知标题用的紧凑计数：1失败 1提醒 1成功（无空格）"""
+    return " ".join(
+        f"{counts[level]}{LEVEL_LABEL[level]}"
+        for level in LEVEL_ORDER
+        if counts[level]
+    )
+
+
+def _summary_badges(counts):
+    """正文顶部带图标的计数：❌ 1 失败 · ⚠️ 1 提醒 · ✅ 1 成功"""
+    return " · ".join(
+        f"{LEVEL_ICON[level]} {counts[level]} {LEVEL_LABEL[level]}"
+        for level in LEVEL_ORDER
+        if counts[level]
+    )
+
+
+def _markdown_item(event):
+    lines = _message_lines(event["message"])
+    item_lines = [f"- **`{event['account']}`**　{lines[0]}"]
+    item_lines += [f"  {line}" for line in lines[1:]]
+    # 行尾两个空格 + 续行缩进：保持列表结构，同时让多行内容各自换行
+    return "  \n".join(item_lines)
+
+
+def _render_markdown(included, counts):
+    lines = [f"> **本轮汇总**　{_summary_badges(counts)}"]
+    for level, group in _grouped(included):
+        lines += [
+            "",
+            "---",
+            "",
+            f"### {LEVEL_ICON[level]} {LEVEL_LABEL[level]}（{len(group)}）",
+            "",
+        ]
+        lines += [_markdown_item(event) for event in group]
+    return "\n".join(lines)
+
+
+def _render_plain(included, counts):
+    """Telegram 等纯文本渠道：用分隔线与分组，保留换行但不带 Markdown 标记。"""
+    lines = [f"本轮汇总  {_summary_badges(counts)}"]
+    for level, group in _grouped(included):
+        lines += [
+            "",
+            "────────────",
+            f"{LEVEL_ICON[level]} {LEVEL_LABEL[level]}（{len(group)}）",
+            "",
+        ]
+        for event in group:
+            msg_lines = _message_lines(event["message"])
+            item_lines = [f"• [{event['account']}] {msg_lines[0]}"]
+            item_lines += [f"  {line}" for line in msg_lines[1:]]
+            lines.append("\n".join(item_lines))
+    return "\n".join(lines)
+
+
+def build_digest(events, notify, style="markdown"):
+    """按 notify 过滤并生成 (title, content)；没有符合条件的事件时返回 None。
+
+    style: markdown（Server酱 / PushPlus / WxPusher / Actions Summary）或 plain（Telegram）。
+    """
     included = filter_events(events, notify)
     if not included:
         return None
@@ -99,27 +169,21 @@ def build_digest(events, notify):
     counts = {level: 0 for level in LEVEL_ORDER}
     for event in included:
         counts[event["level"]] += 1
-    summary = " / ".join(
-        f"{counts[level]} {LEVEL_LABEL[level]}" for level in LEVEL_ORDER if counts[level]
-    )
 
-    title = f"[汇总] 微信阅读-{summary}"
-    lines = [f"微信阅读本轮汇总：{summary}"]
-    for event in included:
-        lines.append(
-            f"[{event['account']}] {LEVEL_ICON[event['level']]} {_one_line(event['message'])}"
-        )
-    return title, "\n".join(lines)
+    title = f"汇总 {_summary_title(counts)}"
+    if style == "plain":
+        content = _render_plain(included, counts)
+    else:
+        content = _render_markdown(included, counts)
+    return title, content
 
 
 def send_digest(events, notify):
     """发送汇总推送；返回是否成功。任何异常都不向上抛出。"""
-    built = build_digest(events, notify)
-    if built is None:
+    if build_digest(events, notify) is None:
         logging.info("没有符合 notify 过滤条件的通知事件，跳过汇总推送。")
         return False
 
-    title, content = built
     push_cfg = notify.push
     notifier = create_notifier(push_cfg, account="")
     if notifier is None:
@@ -130,6 +194,9 @@ def send_digest(events, notify):
         else:
             logging.info("未配置推送渠道，跳过汇总推送。")
         return False
+
+    style = "plain" if push_cfg.method == "telegram" else "markdown"
+    title, content = build_digest(events, notify, style=style)
 
     logging.info("开始汇总推送（%s）...", push_cfg.method)
     try:
@@ -154,7 +221,7 @@ def _write_summary(events, notify, missing=None):
         body = "### 汇总通知\n\n本轮没有符合 `notify` 过滤条件的通知事件。"
     else:
         title, content = built
-        body = f"### {title}\n\n{content}"
+        body = f"## {title}\n\n{content}"
 
     if missing:
         body += (

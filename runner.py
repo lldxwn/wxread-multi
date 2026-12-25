@@ -12,6 +12,12 @@ from version import __version__
 WARNING_ICON = "⚠️"
 
 
+def _separate_paragraphs(text):
+    """把多行消息整理成段落：去掉空行、行间补空行，避免 Markdown 渠道把换行折叠成一行。"""
+    lines = [line.strip() for line in str(text).splitlines() if line.strip()]
+    return "\n\n".join(lines)
+
+
 def _display_name(cfg):
     return "单账号" if cfg.legacy else f"账号 [{cfg.name}]"
 
@@ -30,7 +36,9 @@ def _notify(cfg, content, is_success=True, level=""):
 
     logging.info("开始推送（%s）...", cfg.push.method)
     try:
-        ok = notifier.send(content, is_success=is_success, level=level)
+        ok = notifier.send(
+            _separate_paragraphs(content), is_success=is_success, level=level
+        )
         if not ok:
             logging.warning("推送未成功（不影响阅读任务结果）。")
         return ok

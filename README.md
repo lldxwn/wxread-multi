@@ -62,7 +62,7 @@
 
 ### 1. 推送通知配置（可选）
 
-多账号模式下默认**成功静默、失败立即推送**；推哪些消息、哪些账号、是否合并成一条由顶层 `notify` 控制（见下文「通知策略 `notify`」）。失败消息的标题和正文都会带 `[a1]` 这样的账号代号（如标题 `[a1] 微信阅读-失败`）。不配推送不影响阅读任务，只是失败时只能自己去 Actions 页面看红叉。支持 4 种渠道，填在账号或 `defaults` 的 `push` 对象里：
+多账号模式下默认**成功静默、失败立即推送**；推哪些消息、哪些账号、是否合并成一条由顶层 `notify` 控制（见下文「通知策略 `notify`」）。失败消息的标题和正文都会带 `[a1]` 这样的账号代号（如标题 `[a1] 失败`）。不配推送不影响阅读任务，只是失败时只能自己去 Actions 页面看红叉。支持 4 种渠道，填在账号或 `defaults` 的 `push` 对象里：
 
 | `method` | `token` 填什么 | `chat_id` | 获取地址 / 说明 |
 | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ JSON 写法（`push` 是对象）：
 - 推送**触发时机**：默认（`notify` 未配置）在账号失败（curl 失效、配置错误、连续失败等）时立即推送；`api_key` 失效降级时推一条 ⚠️ 提醒；成功默认不推送。可配 `notify.levels` / `notify.accounts` / `notify.mode` 调整，见「通知策略 `notify`」。
 - 想**验证推送是否通**：临时把某个账号的 `curl` 改坏（如删掉末尾一个字符）手动触发一次，收到 `[aX]` 失败消息后改回即可。
 - **Server酱三种 SendKey**：`SCT` 开头是 Server酱 Turbo，消息推到微信服务号；`scx-{uid}-...` 开头是 Server酱 Max，消息推到 SCMax App（需安装 App 并登录）；`sctp{uid}t...` 开头是旧 Server酱³，也推到 App，但官方已公告 2027 Q1 停运，建议改用 `SCT` 或 `scx-`。三种 Key 的账号体系相互独立、不能混用，脚本按前缀自动选择接口（`sctapi.ftqq.com`、`{uid}.max.ft07.com`、`{uid}.push.ft07.com`）。`scx-` Key 区分大小写，请原样粘贴。Turbo 免费版每天 5 条（失败请求也计数），想在微信里直接接收用 `SCT`；想用独立 App 接收用 `scx-`（额度以 Max 控制台为准）。7 个账号同时失败可能超过 5 条，可把 `notify.mode` 设为 `digest` 合并成 1 条，或改用 WxPusher / Telegram 等渠道。
-- 推送标题和正文都会带账号代号（标题按事件类型为 `[a1] 微信阅读-失败`、`[a1] 微信阅读-成功`、`[a1] 微信阅读-提醒`，正文以 `[a1] ...` 开头；PushPlus / Server酱 / WxPusher 摘要均生效）；合并推送标题为 `[汇总] 微信阅读-2 失败 / 1 提醒 / 4 成功`。
+- 推送标题和正文都会带账号代号（标题按事件类型为 `[a1] 失败`、`[a1] 提醒`、`[a1] 成功`，正文以 `[a1] ...` 开头；PushPlus / Server酱 / WxPusher 摘要均生效）；合并推送标题为 `汇总 2失败 1提醒 4成功`，正文按 ❌ 失败 → ⚠️ 提醒 → ✅ 成功 分组，用引用块、`---` 分隔线、`###` 标题、列表与加粗账号代号排版，多行详情保留换行。Server酱 / PushPlus / WxPusher 使用 Markdown 渲染，Telegram 使用纯文本分隔线。
 - 配置错误在**加载 JSON 时**就会被拦下（method 不支持、缺 token、telegram 缺 `chat_id`、Server酱 Key 前缀格式不对），记 warning 且该账号不发任何推送请求，不会等到运行时才报错。
 - 旧版单账号模式（本地 / Docker）的对应关系：`PUSH_METHOD` ↔ `method`，`PUSHPLUS_TOKEN` / `WXPUSHER_SPT` / `TELEGRAM_BOT_TOKEN`（加 `TELEGRAM_CHAT_ID`）/ `SERVERCHAN_SPT` ↔ `token`（及 `chat_id`）。
 
@@ -232,7 +232,7 @@ JSON 结构与示例（除 `curl` 外全部可选）：
 | `push` | 单个 push 对象 | 回退 `defaults.push` | 仅 `digest` 使用；只支持单个渠道，不支持同时推送多个渠道 |
 
 - `per_account`：推送仍在每个账号自己的 Job 内发出，失败可立即收到；账号级 `push` > `defaults.push` 的继承规则不变。
-- `digest`：每个账号把自己的事件写入 artifact，等所有矩阵 Job 结束后由新增的 `digest` Job 汇总，按 `notify.accounts` 和 `notify.levels` 过滤后合并成一条，通过 `notify.push`（未配则 `defaults.push`）发送；账号级 `push` 在 digest 模式下不参与。因为要等所有账号跑完（含随机延迟和 1 小时阅读），提醒会延迟到整轮结束。
+- `digest`：每个账号把自己的事件写入 artifact，等所有矩阵 Job 结束后由新增的 `digest` Job 汇总，按 `notify.accounts` 和 `notify.levels` 过滤后合并成一条，通过 `notify.push`（未配则 `defaults.push`）发送；账号级 `push` 在 digest 模式下不参与。因为要等所有账号跑完（含随机延迟和 1 小时阅读），提醒会延迟到整轮结束。标题保持紧凑（如 `汇总 2失败 1提醒 4成功`，0 的类别省略），正文顶部用引用块显示计数，下面按失败、提醒、成功分组并在组间加 `---` 分隔线；每个账号一条列表项，多行详情保留换行。
 - `off`：完全不推送，只写 Actions 日志与 Summary。
 - 配置错误（mode/levels 非法、push 缺 token 等）在加载 JSON 时记 warning 并按默认值或“不推送”处理；汇总模式无可用渠道时只记日志，不影响阅读与退出码。
 
@@ -485,7 +485,7 @@ python run_account.py --accounts-file accounts.json --all
 
 ## 版本与更新日志
 
-当前版本：**v1.1.1**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
+当前版本：**v1.1.2**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
 
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)：
 
@@ -495,7 +495,7 @@ python run_account.py --accounts-file accounts.json --all
 | 向后兼容的新功能 | 次版本号 +1 | `1.0.0 → 1.1.0` |
 | 修复、文档与工具小改动 | 修订号 +1 | `1.0.0 → 1.0.1` |
 
-每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.1.1`，便于确认当前跑的是哪个版本。
+每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.1.2`，便于确认当前跑的是哪个版本。
 
 升级已有部署只需把仓库更新到新版本（`git pull` 或重新下载源码），配置 Secret 不需要跟着改，除非更新日志里特别说明。
 
