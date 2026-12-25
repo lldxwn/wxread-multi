@@ -3,7 +3,6 @@ import json
 import logging
 import os
 import time
-import urllib.parse
 
 import requests
 
@@ -37,7 +36,7 @@ class PushNotification:
         self.pushplus_url = "https://www.pushplus.plus/send"
         self.telegram_url = "https://api.telegram.org/bot{}/sendMessage"
         self.server_chan_url = "https://sctapi.ftqq.com/{}.send"
-        self.wxpusher_simple_url = "https://wxpusher.zjiecode.com/api/send/message/{}/{}"
+        self.wxpusher_simple_url = "https://wxpusher.zjiecode.com/api/send/message/simple-push"
         self.headers = {"Content-Type": "application/json"}
         proxy = (
             os.getenv("https_proxy")
@@ -131,13 +130,16 @@ class PushNotification:
         return False
 
     def push_wxpusher(self, content):
-        url = self.wxpusher_simple_url.format(
-            urllib.parse.quote(self.token, safe=""),
-            urllib.parse.quote(content, safe=""),
-        )
+        # 极简推送使用 POST JSON：GET 路径方式在正文含斜杠（URL 编码后为 %2F）时会返回 HTTP 400
+        payload = {"spt": self.token, "content": content, "contentType": 1}
         for attempt in range(1, PUSH_RETRIES + 1):
             try:
-                response = requests.get(url, timeout=PUSH_TIMEOUT)
+                response = requests.post(
+                    self.wxpusher_simple_url,
+                    json=payload,
+                    headers=self.headers,
+                    timeout=PUSH_TIMEOUT,
+                )
                 self._check_response("wxpusher", response)
                 logger.info("WxPusher 推送成功（HTTP %s）", response.status_code)
                 return True
