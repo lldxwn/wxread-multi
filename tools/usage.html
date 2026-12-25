@@ -669,7 +669,7 @@
     </div>
 
     <h3>合并推送长什么样</h3>
-    <pre><code>标题：汇总 2失败 1提醒 1成功
+    <pre><code>标题：2失败|1提醒|1成功
 正文（Server酱 / PushPlus / WxPusher 会渲染为 Markdown；Telegram 为纯文本版）：
 本轮汇总　❌ 2 失败 · ⚠️ 1 提醒 · ✅ 1 成功
 ────────────────────
@@ -688,7 +688,7 @@
 
     <div class="callout info">
       <p><strong>合并推送的代价：</strong><code>digest</code> 必须等本轮所有矩阵 Job 结束（含 0~10 分钟随机延迟和 1 小时阅读），失败提醒会延迟到整轮结束后才发出；想尽快知道失败就用 <code>per_account</code>。汇总消息只走一个渠道（<code>notify.push</code>，未配则回退 <code>defaults.push</code>）；<code>digest</code> 模式下账号级 <code>push</code> 不参与汇总。</p>
-      <p><strong>标题与排版：</strong>标题保持紧凑，避免手机通知卡片截断：单账号为 <code>[a1] 失败</code> / <code>[a1] 提醒</code> / <code>[a1] 成功</code>，汇总为 <code>汇总 2失败 1提醒 1成功</code>（0 的类别省略）。正文顶部用引用块显示计数，按 ❌ 失败 → ⚠️ 提醒 → ✅ 成功 分组，组间用 <code>---</code> 分隔线，每个账号一条列表项并保留多行详情；PushPlus 改用 markdown 模板、WxPusher 改用 Markdown 内容类型，Telegram 保持纯文本并用 <code>────────────</code> 分组。</p>
+      <p><strong>标题与排版：</strong>标题保持紧凑，避免手机通知卡片截断：单账号为 <code>[a1] 失败</code> / <code>[a1] 提醒</code> / <code>[a1] 成功</code>，汇总为 <code>2失败|1提醒|1成功</code>（0 的类别省略）。正文顶部用引用块显示计数，按 ❌ 失败 → ⚠️ 提醒 → ✅ 成功 分组，组间用 <code>---</code> 分隔线，每个账号一条列表项并保留多行详情；PushPlus 改用 markdown 模板、WxPusher 改用 Markdown 内容类型，Telegram 保持纯文本并用 <code>────────────</code> 分组。</p>
       <p><strong>与渠道无关：</strong>notify 只决定“推什么、怎么合并”，具体从哪发由 <code>push</code> 决定。WxPusher / PushPlus / Telegram / Server酱 都可以配合 <code>digest</code> 或 <code>accounts</code> 过滤使用。</p>
     </div>
   </section>

@@ -100,8 +100,8 @@ def _grouped(included):
 
 
 def _summary_title(counts):
-    """通知标题用的紧凑计数：1失败 1提醒 1成功（无空格）"""
-    return " ".join(
+    """通知标题用的紧凑计数：1失败|1提醒|1成功（无空格，竖线分隔）"""
+    return "|".join(
         f"{counts[level]}{LEVEL_LABEL[level]}"
         for level in LEVEL_ORDER
         if counts[level]
@@ -170,7 +170,7 @@ def build_digest(events, notify, style="markdown"):
     for event in included:
         counts[event["level"]] += 1
 
-    title = f"汇总 {_summary_title(counts)}"
+    title = _summary_title(counts)
     if style == "plain":
         content = _render_plain(included, counts)
     else:
