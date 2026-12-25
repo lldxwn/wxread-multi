@@ -76,7 +76,7 @@ jobs:
                   notify_mode = raw_mode.strip().lower()
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fp:
-              fp.write("accounts=" + ",".join(names) + "\n")
+              fp.write("accounts=" + ",".join(f'"{n}"' for n in names) + "\n")
               fp.write("notify_mode=" + notify_mode + "\n")
 
           print(f"本次将运行 {len(names)} 个账号：{', '.join(names)}（通知策略：{notify_mode}）")
@@ -91,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        account: ${{ fromJSON(format('["{0}"]', replace(needs.setup.outputs.accounts, ',', '","'))) }}
+        account: ${{ fromJSON(format('[{0}]', needs.setup.outputs.accounts)) }}
     steps:
       - name: Set DNS to Google's DNS
         run: |

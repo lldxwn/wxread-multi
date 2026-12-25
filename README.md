@@ -284,7 +284,7 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 ### 6. 运行机制与限制
 
 - **定时**：每天北京时间 03:07（workflow 里是 UTC `7 19 * * *`）；GitHub 定时触发在高峰期可能有几分钟到几十分钟延迟，属于正常现象。需要改时间时改 `.github/workflows/deploy.yml` 里的 cron（UTC = 北京时间 − 8 小时）。
-- **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出逗号分隔的账号列表与 `notify_mode`（全程不打印 Secret）；`run` Job 用 `fromJSON(format(...))` 还原为数组生成矩阵，每个账号一个独立 Job。账号列表不用 JSON 数组形式，是因为 GitHub 会误判部分含 `[` `]` 的 Job output 可能包含 Secret 并将其丢弃，导致整个矩阵被静默跳过。
+- **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出带引号、逗号分隔的账号列表与 `notify_mode`（全程不打印 Secret）；`run` Job 用 `fromJSON(format('[{0}]', ...))` 还原为数组生成矩阵，每个账号一个独立 Job。账号列表输出不带 `[` `]`，是因为 GitHub 会把含方括号的 Job output 判定为可能包含 Secret 并丢弃，导致整个矩阵被静默跳过。
 - **启动错峰**：定时触发时每个 Job 会在执行前随机 `sleep 0~600` 秒（`START_JITTER_SECONDS`），避免同一秒一起请求；手动触发不延迟。
 - **超时与失败隔离**：`fail-fast: false`，单账号失败不影响其他账号；`timeout-minutes: 180`，够 1 小时目标 + 最多 10 分钟延迟 + 收尾；GitHub 单 Job 硬上限为 6 小时。
 - **并发**：`concurrency` 使用 workflow 名分组且 `cancel-in-progress: false`，重叠触发会排队而不是互相取消。GitHub Free 账户最多同时运行 20 个 Job、单次 workflow 最多 256 个矩阵 Job，所以 7 个账号完全无压力。
