@@ -13,7 +13,7 @@ def _display_name(cfg):
 
 def _notify(cfg, content, is_success):
     """发送通知。任何失败只记录日志，不改变阅读任务的成败与退出码。"""
-    notifier = create_notifier(cfg.push)
+    notifier = create_notifier(cfg.push, account="" if cfg.legacy else cfg.name)
     if notifier is None:
         if cfg.push.method == "none":
             logging.info("该账号已选择不推送。")

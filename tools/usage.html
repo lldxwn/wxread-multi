@@ -589,7 +589,7 @@
           <tr><td><code>pushplus</code></td><td>PushPlus 的 token</td><td>不需要</td><td><a href="https://www.pushplus.plus/uc.html" target="_blank" rel="noopener">pushplus.plus/uc.html</a>（微信扫码登录后复制）</td></tr>
           <tr><td><code>wxpusher</code></td><td>WxPusher 的 appToken（或 SPT）</td><td>不需要</td><td><a href="https://wxpusher.zjiecode.com/docs/#/?id=获取spt" target="_blank" rel="noopener">WxPusher 获取 SPT 文档</a> / <a href="https://wxpusher.zjiecode.com/admin/" target="_blank" rel="noopener">管理后台</a></td></tr>
           <tr><td><code>telegram</code></td><td>Bot Token（BotFather 给的）</td><td>必填，目标会话 / 群的 chat_id</td><td><a href="https://www.nodeseek.com/post-22475-1" target="_blank" rel="noopener">Bot 与 chat_id 获取教程</a></td></tr>
-          <tr><td><code>serverchan</code></td><td>Server酱 SendKey（SCT 开头）</td><td>不需要</td><td><a href="https://sct.ftqq.com/sendkey" target="_blank" rel="noopener">sct.ftqq.com/sendkey</a></td></tr>
+          <tr><td><code>serverchan</code></td><td>Server酱 SendKey：旧版 <code>SCT</code> 开头（推微信）或新版 <code>sctp{uid}t...</code> 开头（推 Server酱³ App），脚本自动识别</td><td>不需要</td><td><a href="https://sct.ftqq.com/sendkey" target="_blank" rel="noopener">旧版 Turbo（SCT）</a> / <a href="https://sc3.ft07.com" target="_blank" rel="noopener">新版 Server酱³（sctp）</a></td></tr>
           <tr><td><code>none</code></td><td>不需要</td><td>不需要；该账号完全关闭推送</td><td>—</td></tr>
         </tbody>
       </table>
@@ -615,7 +615,7 @@
       </table>
     </div>
     <div class="callout info">
-      <p>推送成功、失败、关闭或配置无效，都<strong>不会改变阅读任务本身的成败和退出码</strong>。多账号默认建议：所有账号共用 defaults 里的一个渠道，失败时消息里带上账号代号（如 <code>[a3]</code>），成功默认静默，避免每天刷屏。</p>
+      <p>推送成功、失败、关闭或配置无效，都<strong>不会改变阅读任务本身的成败和退出码</strong>。多账号默认建议：所有账号共用 defaults 里的一个渠道，失败时标题和正文都会带上账号代号（如标题 <code>[a3] 微信阅读-失败</code>），成功默认静默，避免每天刷屏。Server酱免费版每天约 5 条；<code>SCT</code> 开头旧 Key 推到微信，<code>sctp{uid}t...</code> 开头新 Key 推到 Server酱³ App。</p>
     </div>
   </section>
 

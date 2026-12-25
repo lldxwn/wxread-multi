@@ -2,6 +2,7 @@
 import json
 import logging
 import os
+import re
 import time
 
 import requests
@@ -28,14 +29,28 @@ def _describe_error(exc):
     return type(exc).__name__
 
 
+SC3_TOKEN_RE = re.compile(r"^sctp(\d+)t", re.IGNORECASE)
+
+
+def build_serverchan_url(token):
+    """Server酱 SendKey 自动选择接口：旧 Turbo(SCT) / 新 Server酱³(sctp{uid}t...)"""
+    token = (token or "").strip()
+    match = SC3_TOKEN_RE.match(token)
+    if match:
+        return f"https://{match.group(1)}.push.ft07.com/send/{token}.send"
+    return f"https://sctapi.ftqq.com/{token}.send"
+
+
 class PushNotification:
-    def __init__(self, method, token="", chat_id=""):
+    def __init__(self, method, token="", chat_id="", account=""):
         self.method = (method or "").strip().lower()
         self.token = (token or "").strip()
         self.chat_id = str(chat_id or "").strip()
+        self.account = (account or "").strip()
+        self.title_prefix = f"[{self.account}] " if self.account else ""
         self.pushplus_url = "https://www.pushplus.plus/send"
         self.telegram_url = "https://api.telegram.org/bot{}/sendMessage"
-        self.server_chan_url = "https://sctapi.ftqq.com/{}.send"
+        self.server_chan_url = build_serverchan_url(self.token)
         self.wxpusher_simple_url = "https://wxpusher.zjiecode.com/api/send/message/simple-push"
         self.headers = {"Content-Type": "application/json"}
         proxy = (
@@ -73,8 +88,11 @@ class PushNotification:
             logger.info("%d 秒后重试...", PUSH_RETRY_DELAY)
             time.sleep(PUSH_RETRY_DELAY)
 
+    def _title(self, is_success):
+        return f"{self.title_prefix}微信阅读-{'成功' if is_success else '失败'}"
+
     def push_pushplus(self, content, is_success):
-        title = f"微信阅读-{'成功' if is_success else '失败'}"
+        title = self._title(is_success)
         body = json.dumps(
             {"token": self.token, "title": title, "content": content}
         ).encode("utf-8")
@@ -129,9 +147,14 @@ class PushNotification:
             self._retry_sleep(attempt)
         return False
 
-    def push_wxpusher(self, content):
+    def push_wxpusher(self, content, is_success):
         # 极简推送使用 POST JSON：GET 路径方式在正文含斜杠（URL 编码后为 %2F）时会返回 HTTP 400
-        payload = {"spt": self.token, "content": content, "contentType": 1}
+        payload = {
+            "spt": self.token,
+            "content": content,
+            "contentType": 1,
+            "summary": self._title(is_success),
+        }
         for attempt in range(1, PUSH_RETRIES + 1):
             try:
                 response = requests.post(
@@ -154,8 +177,8 @@ class PushNotification:
         return False
 
     def push_serverchan(self, content, is_success):
-        url = self.server_chan_url.format(self.token)
-        title = f"微信阅读-{'成功' if is_success else '失败'}"
+        url = self.server_chan_url
+        title = self._title(is_success)
         body = json.dumps({"title": title, "desp": content}).encode("utf-8")
         for attempt in range(1, PUSH_RETRIES + 1):
             try:
@@ -181,15 +204,17 @@ class PushNotification:
         if self.method == "telegram":
             return self.push_telegram(content)
         if self.method == "wxpusher":
-            return self.push_wxpusher(content)
+            return self.push_wxpusher(content, is_success)
         if self.method == "serverchan":
             return self.push_serverchan(content, is_success)
         logger.info("未配置可用的推送方式，跳过推送。")
         return False
 
 
-def create_notifier(push_cfg):
+def create_notifier(push_cfg, account=""):
     """根据有效 PushConfig 创建通知器；none / 无效 / 未配置返回 None"""
     if push_cfg is None or not push_cfg.enabled:
         return None
-    return PushNotification(push_cfg.method, push_cfg.token, push_cfg.chat_id)
+    return PushNotification(
+        push_cfg.method, push_cfg.token, push_cfg.chat_id, account=account
+    )
