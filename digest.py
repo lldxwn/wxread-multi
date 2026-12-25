@@ -66,9 +66,10 @@ def filter_events(events, notify):
 
 
 def expected_accounts():
-    """digest Job 中由 workflow 传入本轮应运行的账号（逗号分隔）；本地运行为空。"""
+    """digest Job 中由 workflow 传入本轮应运行的账号（带引号、逗号分隔）；本地运行为空。"""
     raw = (os.getenv("EXPECTED_ACCOUNTS") or "").strip()
-    return [part.strip() for part in raw.split(",") if part.strip()]
+    names = [part.strip().strip('"').strip() for part in raw.split(",")]
+    return [name for name in names if name]
 
 
 def add_missing_events(events, expected):
