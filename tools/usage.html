@@ -570,15 +570,18 @@
     <p><code>push</code> 是对象：<code>{ "method": "...", "token": "...", "chat_id": "..." }</code>。<code>chat_id</code> 只有 telegram 需要。</p>
     <div class="tw">
       <table>
-        <thead><tr><th>method</th><th>token 填什么</th><th>chat_id</th></tr></thead>
+        <thead><tr><th>method</th><th>token 填什么</th><th>chat_id</th><th>token 获取地址</th></tr></thead>
         <tbody>
-          <tr><td><code>pushplus</code></td><td>PushPlus 的 token</td><td>不需要</td></tr>
-          <tr><td><code>wxpusher</code></td><td>WxPusher 的 appToken（或 SPT）</td><td>不需要</td></tr>
-          <tr><td><code>telegram</code></td><td>Bot Token</td><td>必填，目标会话 / 群的 chat_id</td></tr>
-          <tr><td><code>serverchan</code></td><td>Server酱 SendKey</td><td>不需要</td></tr>
-          <tr><td><code>none</code></td><td>不需要</td><td>不需要；该账号完全关闭推送</td></tr>
+          <tr><td><code>pushplus</code></td><td>PushPlus 的 token</td><td>不需要</td><td><a href="https://www.pushplus.plus/uc.html" target="_blank" rel="noopener">pushplus.plus/uc.html</a>（微信扫码登录后复制）</td></tr>
+          <tr><td><code>wxpusher</code></td><td>WxPusher 的 appToken（或 SPT）</td><td>不需要</td><td><a href="https://wxpusher.zjiecode.com/docs/#/?id=获取spt" target="_blank" rel="noopener">WxPusher 获取 SPT 文档</a> / <a href="https://wxpusher.zjiecode.com/admin/" target="_blank" rel="noopener">管理后台</a></td></tr>
+          <tr><td><code>telegram</code></td><td>Bot Token（BotFather 给的）</td><td>必填，目标会话 / 群的 chat_id</td><td><a href="https://www.nodeseek.com/post-22475-1" target="_blank" rel="noopener">Bot 与 chat_id 获取教程</a></td></tr>
+          <tr><td><code>serverchan</code></td><td>Server酱 SendKey（SCT 开头）</td><td>不需要</td><td><a href="https://sct.ftqq.com/sendkey" target="_blank" rel="noopener">sct.ftqq.com/sendkey</a></td></tr>
+          <tr><td><code>none</code></td><td>不需要</td><td>不需要；该账号完全关闭推送</td><td>—</td></tr>
         </tbody>
       </table>
+    </div>
+    <div class="callout info">
+      <p>推送均为<strong>可选配置</strong>，不配也能正常跑：只是失败时收不到提醒，需要自己去 Actions 页面查看。验证推送是否通：临时把某个账号的 curl 改坏（如删掉末尾一个字符）手动跑一次，收到 <code>[aX]</code> 失败消息后再改回。</p>
     </div>
 
     <h3>继承与关闭</h3>

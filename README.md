@@ -52,6 +52,61 @@
 
 ---
 
+## 可选配置获取指南（推送通知 / 官方 API Key）
+
+下面这些是**可选配置**，不配也能运行；需要时按步骤拿 Token / Key 即可。
+
+### 1. 推送通知配置（可选）
+
+多账号模式下**成功默认静默、失败立即推送**，失败消息会带 `[a1]` 这样的账号代号。不配推送不影响阅读任务，只是失败时只能自己去 Actions 页面看红叉。支持 4 种渠道，填在账号或 `defaults` 的 `push` 对象里：
+
+| `method` | `token` 填什么 | `chat_id` | 获取地址 / 说明 |
+| --- | --- | --- | --- |
+| `pushplus` | PushPlus 的 token | 不需要 | <https://www.pushplus.plus/uc.html>（微信扫码登录 → 「一对一推送」页面里的 token） |
+| `wxpusher` | WxPusher 的 appToken 或 SPT | 不需要 | <https://wxpusher.zjiecode.com/docs/#/?id=获取spt>（文档里有“获取 SPT”步骤；也可以在 <https://wxpusher.zjiecode.com/admin/> 建应用后拿 appToken） |
+| `telegram` | Bot Token（BotFather 给的） | **必填**，目标会话 / 群的 chat_id | 机器人创建与 chat_id 获取：<https://www.nodeseek.com/post-22475-1> |
+| `serverchan` | Server酱 SendKey（`SCT` 开头） | 不需要 | <https://sct.ftqq.com/sendkey> |
+| `none` | — | — | 显式关闭该账号推送（不继承 `defaults.push`） |
+
+JSON 写法（`push` 是对象）：
+
+| 渠道 | 写法 |
+| --- | --- |
+| pushplus | `{ "method": "pushplus", "token": "xxxxxxxx" }` |
+| wxpusher | `{ "method": "wxpusher", "token": "AT_xxxxxxxx" }` |
+| telegram | `{ "method": "telegram", "token": "123456:ABC-DEF...", "chat_id": "-1001234567890" }` |
+| serverchan | `{ "method": "serverchan", "token": "SCTxxxxxxxx" }` |
+| 不推送 | `{ "method": "none" }` |
+
+最省事的配法：在 `defaults.push` 里放一个渠道，所有账号共用，失败消息中的 `[aN]` 帮你区分是哪个号：
+
+```json
+"defaults": {
+  "push": { "method": "pushplus", "token": "你的 PushPlus token" }
+}
+```
+
+注意：
+
+- 推送**触发时机**：账号失败（curl 失效、配置错误、连续失败等）立即推送；`api_key` 失效降级时额外推一条 ⚠️ 提醒；成功默认不推送。
+- 想**验证推送是否通**：临时把某个账号的 `curl` 改坏（如删掉末尾一个字符）手动触发一次，收到 `[aX]` 失败消息后改回即可。
+- 配置错误在**加载 JSON 时**就会被拦下（method 不支持、缺 token、telegram 缺 `chat_id`），记 warning 且该账号不发任何推送请求，不会等到运行时才报错。
+- 旧版单账号模式（本地 / Docker）的对应关系：`PUSH_METHOD` ↔ `method`，`PUSHPLUS_TOKEN` / `WXPUSHER_SPT` / `TELEGRAM_BOT_TOKEN`（加 `TELEGRAM_CHAT_ID`）/ `SERVERCHAN_SPT` ↔ `token`（及 `chat_id`）。
+
+### 2. 官方 Skill API Key（可选，用于“今日目标时长”）
+
+- **获取方式**：微信读书 App「我 → 设置 → 微信读书 Skill」，或打开 <https://weread.qq.com/r/weread-skills>，生成后形如 `wrk-xxxx`。
+- **每个账号一个 Key**，只能填在账号节点（`accounts.a1.api_key`），**不要放 `defaults`**（放了会被忽略并记 warning）。
+- 只配 `api_key` 不配 `daily_target` 不会改变行为；要按“今日累计时长补差”必须同时给该账号设 `daily_target > 0`。
+- 官方接口只提供阅读数据查询，**不提供上报阅读时长**，刷时长仍靠 curl 里的 Cookie。
+- 有效期与失效降级规则见下文「字段与继承规则」。
+
+### 3. 原版视频教程
+
+原项目的抓包 / Action 配置演示（单账号版；多账号只是把多条 curl 写进同一份 JSON，抓包和 Secret 思路相同）：<https://www.bilibili.com/video/BV1kJ6gY3En3/>
+
+---
+
 ## 多账号快速开始（GitHub Actions）
 
 ### 0. 前提
@@ -59,16 +114,16 @@
 - 仓库已替换为本改造版本并推送到 GitHub。
 - 仓库设为 **Public**：公开仓库的标准 GitHub-hosted Runner 不计分钟费，7 个账号每天各跑 1 小时也能 0 成本运行；私有仓库免费额度仅 2,000 分钟/月，需要付费或自建 Runner。
 - 每个账号各自有一条有效的 `read` 接口 curl（建议各账号用独立浏览器配置/设备抓包，`pin_book: true` 时在目标书籍页面抓包）。
-- 可选：一个推送渠道的 Token（PushPlus / WxPusher / Telegram / ServerChan），用于接收失败提醒。
+- 可选：一个推送渠道的 Token（PushPlus / WxPusher / Telegram / Server酱），用于接收失败提醒；申请方法见上一节「可选配置获取指南」。
 
-### 1. 抓取每个账号的 curl
+### 1. 抓包（获取每个账号的 curl）
 
 对每个账号分别操作：
 
-1. 用该账号登录 [微信读书网页版](https://weread.qq.com/)，打开任意一本书（若要用 `pin_book: true`，打开想固定的那本书）。
+1. 用该账号登录 [微信读书网页版](https://weread.qq.com/)，搜索并打开一本书（原教程以《三体》为例；若要 `pin_book: true`，就打开你想固定的那本书）。
 2. 按 `F12` 打开开发者工具 → **Network** → 过滤 `read`。
-3. 在阅读页翻页触发请求，找到 `POST https://weread.qq.com/web/book/read`。
-4. 右键该请求 → **Copy** → **Copy as cURL (bash)**（必须选 bash；不要选 cmd / PowerShell）。
+3. 在阅读页点「下一页」触发请求，找到 `POST https://weread.qq.com/web/book/read`；点开看 **Response**，应返回类似 `{"succ": 1, "synckey": 564589834}`（有 `succ: 1` 和 `synckey` 说明请求有效）。
+4. 右键该请求 → **Copy** → **Copy as cURL (bash)**（必须是 bash；cmd / PowerShell 格式脚本识别不了）。
 5. 把多行内容原样粘贴到生成器的 curl 输入框，不需要手动处理换行和引号转义。
 
 更详细的抓包说明和截图式步骤见 [`tools/usage.html`](tools/usage.html)。
@@ -221,12 +276,110 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 
 ## 本地与 Docker：旧版单账号模式（继续兼容）
 
-原有环境变量方式没有删除，适用于单个账号的本地 / 服务器 / Docker 部署。
+原有单账号环境变量方式全部保留，适用于本地电脑 / 自己服务器 / Docker 部署；多账号请用上面的 GitHub Actions 方式。
 
-- 入口仍是 `python main.py`，会读取 `WXREAD_CURL_BASH`、`READ_NUM`、`DAILY_TARGET_MINUTES`、`PIN_BOOK`、`WEREAD_API_KEY`、`PUSH_METHOD` 及各推送 Token；也仍支持直接修改 `config.py` 里的 `headers` / `cookies` 模板。
-- Docker 的 `docker-compose.yml` 与 `.env.example` 用法不变。区别是 Dockerfile 现在会一起复制 `reader.py`、`runner.py`、`run_account.py` 等新模块，并移除了镜像里之前未启用、且缺少 cron 依赖的 cron 配置文件写入。
-- 旧版单账号模式下仍保留“成功也会推送”的行为（与原项目一致）；多账号 GitHub Actions 模式则成功静默、失败推送。
-- 本地想跑多账号也可以直接使用新入口（不经过 GitHub Actions）：
+### 环境变量一览（旧版单账号）
+
+| 变量 | 填什么 | 必填 | 说明与获取方式 |
+| --- | --- | --- | --- |
+| `WXREAD_CURL_BASH` | `read` 接口的 curl | **是** | 抓包方法同上文「1. 抓包」；Docker 中用 `\|` 多行写法原样粘贴 |
+| `READ_NUM` | 阅读次数（每轮约 30 秒） | 否 | 默认 40（约 20 分钟）；未启用目标时长时按它执行 |
+| `WEREAD_API_KEY` | `wrk-` 开头的 Key | 否 | 官方 Skill Key；获取见「可选配置获取指南」，需配合 `DAILY_TARGET_MINUTES` |
+| `DAILY_TARGET_MINUTES` | 分钟数 | 否 | `0` = 不启用；大于 0 时按今日累计时长补差 |
+| `PIN_BOOK` | `0` / `1` | 否 | `0` = 随机书籍（默认）；`1` = 只读 curl 里的书 |
+| `PUSH_METHOD` | `pushplus` / `wxpusher` / `telegram` / `serverchan` | 否 | 不填 = 不推送；**需要推送时此项必填** |
+| `PUSHPLUS_TOKEN` | PushPlus token | 按渠道 | `PUSH_METHOD=pushplus` 时必填，获取地址见上文 |
+| `WXPUSHER_SPT` | WxPusher SPT | 按渠道 | `PUSH_METHOD=wxpusher` 时必填 |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Bot Token / 会话或群 id | 按渠道 | `PUSH_METHOD=telegram` 时必填 |
+| `SERVERCHAN_SPT` | Server酱 SendKey | 按渠道 | `PUSH_METHOD=serverchan` 时必填 |
+| `CRON_SCHEDULE` | Cron 表达式 | 否 | 默认 `0 1 * * *`（每天 01:00，容器时区 `Asia/Shanghai`） |
+
+### 方式 A：Docker（服务器）
+
+**步骤 1：创建 `docker-compose.yml`**（仓库根目录已附完整模板，可直接修改使用）
+
+```yaml
+services:
+  wxread:
+    image: ghcr.io/lldxwn/wxread-multi:latest
+    container_name: wxread-multi
+    restart: unless-stopped
+
+    environment:
+      TZ: "Asia/Shanghai"
+
+      # 阅读次数（每次 30 秒），默认 40 为 20 分钟
+      READ_NUM: 40
+
+      # 官方 Skill API Key（可选）；配合 DAILY_TARGET_MINUTES 使用
+      WEREAD_API_KEY: ""
+      # 今日目标阅读时长（分钟），0=不启用
+      DAILY_TARGET_MINUTES: 0
+      # 只读抓包里的书：0=随机（默认），1=只读 curl 里的书
+      PIN_BOOK: 0
+
+      # 微信读书 curl bash 命令（必需）
+      # 使用 | 表示多行字符串，下一行开始粘贴完整的 curl 命令
+      WXREAD_CURL_BASH: |
+        curl 'https://weread.qq.com/web/book/read' \
+        -H 'accept: application/json, text/plain, */*' \
+        .....（这里粘贴从浏览器复制的完整 curl）
+      
+      # 定时任务时间（Cron 表达式）
+      CRON_SCHEDULE: "0 1 * * *"
+
+      # 可选配置：推送方式 (pushplus/wxpusher/telegram/serverchan)
+      PUSH_METHOD: ""
+      PUSHPLUS_TOKEN: ""
+      TELEGRAM_BOT_TOKEN: ""
+      TELEGRAM_CHAT_ID: ""
+      WXPUSHER_SPT: ""
+      SERVERCHAN_SPT: ""
+```
+
+`CRON_SCHEDULE` 常用写法：
+
+- `0 1 * * *`：每天凌晨 1 点（默认）
+- `0 */6 * * *`：每 6 小时
+- `30 8 * * *`：每天早上 8:30
+- `0 12 * * *`：每天中午 12 点
+
+**步骤 2：启动容器**
+
+```bash
+docker-compose up -d
+```
+
+**步骤 3：查看日志与测试**
+
+```bash
+# 查看日志
+docker-compose logs -f
+
+# 测试运行一次
+docker-compose exec wxread python /app/main.py
+```
+
+Docker 说明：
+
+- 镜像地址 `ghcr.io/lldxwn/wxread-multi:latest`，由仓库的 `Build and Push Docker Image` workflow 自动构建，支持 `linux/amd64` 和 `linux/arm64`；推送到 `main` 分支后自动更新。
+- `.env.example` 里每一项都有注释，可复制为 `.env` 对照填写。
+- 想用 Docker 跑多账号：挂载 `accounts.json`，并把启动命令覆盖为 `python run_account.py --accounts-file /app/accounts.json --all`（本地顺序执行，不是并行）。
+- Dockerfile 已包含 `reader.py`、`runner.py`、`run_account.py` 等新模块，并移除了镜像里之前未启用、且缺少 cron 依赖的 cron 配置文件写入。
+
+### 方式 B：本地直接运行
+
+1. 安装依赖：`pip install requests`（本地单次运行只需它；若用 `scheduler.py` 定时调度还需要 `pip install apscheduler`。Docker 镜像中已装好）。
+2. 复制 `.env.example` 为 `.env` 并填写，或直接修改 `config.py` 里的 `headers` / `cookies` / `data`（原项目用法，仍然支持）。
+3. 运行：
+
+```bash
+python main.py
+```
+
+本地定期执行可用系统 cron，例如 `0 1 * * * cd /path/to/wxread && python main.py`（等价于容器里的 `CRON_SCHEDULE`）。
+
+### 本地跑多账号（不经过 GitHub Actions）
 
 ```bash
 # 查看账号代号
@@ -239,7 +392,18 @@ python run_account.py --accounts-file accounts.json --account a1
 python run_account.py --accounts-file accounts.json --all
 ```
 
-> 注意：本地 `--all` 是**顺序执行**，每个账号会完整跑完再跑下一个；只有 GitHub Actions 的矩阵模式才是并行。`--jitter N` 可在启动前随机等待 0~N 秒。Docker 中若要跑多账号，可挂载 `accounts.json` 并通过 `command` 覆盖为 `python run_account.py ...`。
+> 注意：本地 `--all` 是**顺序执行**，每个账号完整跑完再跑下一个；只有 GitHub Actions 的矩阵模式才是并行。`--jitter N` 可在启动前随机等待 0~N 秒。旧版单账号模式下仍保留“成功也会推送”（与原项目一致）；多账号 GitHub Actions 模式则成功静默、失败推送。
+
+---
+
+## 使用建议（沿用原项目经验）
+
+- **只签到不刷时长**：如果只是完成阅读挑战赛的“保持天数”，可把 `read_num` 调小（如 `2`，约 1 分钟），没必要跑满 1 小时；多账号时也更省时间、少暴露。
+- **阅读时长没有增加 / 增加不对等**：建议开启 `pin_book: true`（原项目 `PIN_BOOK=1`），保留 curl 中原始的 `data` 字段，用真实在读书目测试；原项目经验是默认《三体》最稳，其他书需自行验证是否计入。
+- **Cookie 失效判断**：返回 `-2012` / `-2013` 属于登录态过期，需要重新抓包替换该账号的 `curl`；`renewal` 续期只能延寿，不能救活已失效的登录态。
+- **GitHub Actions 部署**：公开仓库才不计分钟费；Fork 或首次推送后必须到 Actions 页面手动启用一次 workflow（否则定时任务不会跑）；每次修改 `accounts.json` 都要重新写入 Secret 才会生效。
+- **推送**：原项目曾反馈 PushPlus 偶发失败（疑似 Action 环境问题），所以保留重试机制；已缩短为 2 次 × 5 秒，不会拖垮 Job。多账号建议直接共用 `defaults.push` 一个渠道。
+- **多账号风控**：各账号尽量用不同设备 / 浏览器 profile 抓包，`pin_book` 绑定各自真实在读的书，不要让所有号都读同一本书、用同一个 UA。
 
 ---
 
@@ -266,11 +430,11 @@ python run_account.py --accounts-file accounts.json --all
 
 这个脚本最初是为微信读书阅读挑战赛“保持天数、刷时长”编写的：作者偶尔忘记签到导致入场费打水漂，于是通过抓包和 JS 逆向实现了无需模拟器的自动化方案。
 
-**原版视频教程**：[Bilibili](https://www.bilibili.com/video/BV1kJ6gY3En3/)
-
-**官方 Skill API Key 获取**：微信读书 App「我 → 设置 → 微信读书 Skill」或 <https://weread.qq.com/r/weread-skills>，形如 `wrk-xxxx`。官方接口仅提供阅读数据查询，不提供上报阅读时长，刷时长仍依赖 curl 里的 Cookie。
+**原版视频教程**：<https://www.bilibili.com/video/BV1kJ6gY3En3/>（抓包与 Action 配置演示，多账号思路相同）
 
 **固定书籍 / 换书**：多账号版默认由 `defaults.pin_book` 或账号字段控制（默认 `false` 随机书籍/章节，与原版一致）；设 `true` 后书籍完全来自该账号 curl 的请求 body，想换书就打开目标书重新抓一条 `read` 请求并更新 JSON。
+
+> 官方 Skill API Key 的获取方式、推送 Token 的获取方式见上文「可选配置获取指南」。
 
 ---
 
