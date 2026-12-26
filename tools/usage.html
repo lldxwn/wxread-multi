@@ -406,6 +406,10 @@
     </div>
     <p>右上角的 <strong>恢复推荐默认</strong> 可以一键回到上表状态：<code>read_num=120</code>、<code>pin_book=false</code>，其余清空。</p>
 
+    <div class="callout warn">
+      <p><strong>GitHub 平台限制：单个 Job 最长运行 6 小时，设置时不要超过这个时长。</strong>每个账号对应一个独立 Job，托管 Runner 的硬上限是 6 小时（这是 GitHub 的限制，项目没有另设更短的限制）。每轮约 30 秒，<strong>720 轮 = 6 小时</strong>；定时触发时每个 Job 还会先随机等待 0~10 分钟，并花时间检出代码、安装依赖，实际可阅读时间不足 6 小时。请控制在 6 小时以内：<code>read_num</code> 建议 <strong>不超过 650</strong>（约 5 小时 25 分），<code>daily_target</code> 建议 <strong>不超过 330 分钟</strong>（5.5 小时）。超过后 Job 会被平台强制终止，未完成的轮次不会执行，也不会自动续跑；<code>digest</code> 模式下该账号还会被标记为“账号事件缺失”。</p>
+    </div>
+
     <div class="callout info">
       <p><strong>关于脚本内置默认值：</strong>若 defaults 和账号里都没写，脚本按原项目默认执行——<code>read_num=40</code>、<code>daily_target=0</code>、<code>pin_book=false</code>、不推送。工具预填 <code>120</code> 只是方便你按 1 小时来用，并非代码写死。</p>
     </div>
@@ -431,8 +435,8 @@
       <table>
         <thead><tr><th>字段</th><th>填了以后的效果</th></tr></thead>
         <tbody>
-          <tr><td><code>read_num</code></td><td>覆盖 defaults 的轮数。每轮约 30 秒，120 ≈ 60 分钟</td></tr>
-          <tr><td><code>daily_target</code></td><td>覆盖 defaults 的每日目标（分钟）。<strong>必须该账号同时有 api_key 才会生效</strong>，否则按原项目语义只按 read_num 执行</td></tr>
+          <tr><td><code>read_num</code></td><td>覆盖 defaults 的轮数。每轮约 30 秒，120 ≈ 60 分钟；受 GitHub 单 Job 6 小时限制，建议 ≤ 650</td></tr>
+          <tr><td><code>daily_target</code></td><td>覆盖 defaults 的每日目标（分钟）。<strong>必须该账号同时有 api_key 才会生效</strong>，否则按原项目语义只按 read_num 执行；受 GitHub 单 Job 6 小时限制，建议 ≤ 330</td></tr>
           <tr><td><code>pin_book</code></td><td><code>true</code> = 固定只读 curl 里的那本书（要求 curl 的 body 里有 <code>b</code>、<code>c</code>）；<code>false</code> = 随机书籍</td></tr>
           <tr><td><code>api_key</code></td><td>官方 Skill API Key（<code>wrk-</code> 开头），仅作用于该账号，只能在这里填，不能放 defaults</td></tr>
           <tr><td><code>push</code></td><td>单独指定该账号的推送渠道；选 <code>none</code> 表示该账号<strong>完全不推送</strong>（也不会继承 defaults.push）；留空则继承 defaults</td></tr>
@@ -445,6 +449,7 @@
       <li>代号重复、代号格式不对、curl 为空、找不到 <code>read</code> 接口 → 阻止加入并提示。</li>
       <li><code>pin_book = true</code> 但 curl 里找不到 <code>"b"</code> / <code>"c"</code> → 允许加入但给出警告（脚本运行时也会报错）。</li>
       <li>填了 <code>daily_target</code> 却没填 <code>api_key</code> → 允许加入但提醒目标不会生效。</li>
+      <li><code>read_num</code> 超过建议值 650 轮（约 5 小时 25 分）或 <code>daily_target</code> 超过建议值 330 分钟（5.5 小时）→ 允许加入但提醒可能超过 GitHub 单 Job 6 小时上限，超出部分会被平台强制终止。</li>
       <li>推送选了方式却没填 token（telegram 缺 <code>chat_id</code>）→ 阻止加入，避免生成无效配置。</li>
     </ul>
   </section>
@@ -549,8 +554,8 @@
         <thead><tr><th>字段</th><th>必填</th><th>可继承 defaults</th><th>脚本内置默认</th><th>说明</th></tr></thead>
         <tbody>
           <tr><td><code>curl</code></td><td>是</td><td>否</td><td>无</td><td>该账号的 read 请求，含 cookie、headers、b/c；缺失则该账号失败并告警，不影响其他账号</td></tr>
-          <tr><td><code>read_num</code></td><td>否</td><td>是</td><td><code>40</code></td><td>固定轮数，每轮约 30 秒</td></tr>
-          <tr><td><code>daily_target</code></td><td>否</td><td>是</td><td><code>0</code></td><td>每日目标分钟数；0 或缺省 = 不启用</td></tr>
+          <tr><td><code>read_num</code></td><td>否</td><td>是</td><td><code>40</code></td><td>固定轮数，每轮约 30 秒；建议 ≤ 650（GitHub 单 Job 6 小时）</td></tr>
+          <tr><td><code>daily_target</code></td><td>否</td><td>是</td><td><code>0</code></td><td>每日目标分钟数；0 或缺省 = 不启用；建议 ≤ 330</td></tr>
           <tr><td><code>pin_book</code></td><td>否</td><td>是</td><td><code>false</code></td><td>true 只读 curl 里的书；false 走随机书籍逻辑</td></tr>
           <tr><td><code>api_key</code></td><td>否</td><td>否</td><td><code>""</code></td><td>官方 Skill API Key（<code>wrk-</code> 开头），仅账号级</td></tr>
           <tr><td><code>push</code></td><td>否</td><td>是</td><td>不推送</td><td><code>{ method, token, chat_id? }</code>；<code>{"method":"none"}</code> 关闭该账号推送</td></tr>
@@ -570,6 +575,9 @@
           <tr><td>两个都没设</td><td>脚本默认 <code>read_num=40</code></td></tr>
         </tbody>
       </table>
+    </div>
+    <div class="callout warn">
+      <p><strong>注意 6 小时平台上限：</strong>不设代码轮次上限，但每个账号的 Job 最终受 <strong>GitHub Actions 单 Job 最长 6 小时</strong>约束。每轮约 30 秒（720 轮 = 6 小时），再加上定时触发的 0~10 分钟随机延迟与依赖安装时间，请勿把 <code>read_num</code> / <code>daily_target</code> 设到超过 6 小时——建议 <code>read_num ≤ 650</code>（约 5 小时 25 分）、<code>daily_target ≤ 330</code> 分钟（5.5 小时）。超过后 Job 会被平台强制终止，未完成轮次不会执行也不会自动续跑；GitHub 以后调整上限时项目会自动跟随。</p>
     </div>
     <div class="callout warn">
       <p><code>daily_target</code> 和 <code>api_key</code> 都是<strong>可选</strong>的。只配 <code>read_num</code> 完全能正常跑；只配 <code>api_key</code> 不配 <code>daily_target</code> 不会改变任何行为。想用“每日目标”，两者必须同时配置在该账号上。</p>

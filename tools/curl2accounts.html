@@ -309,6 +309,18 @@
   .msg.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-border); }
   .msg.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); }
   .msg.err { color: var(--err); background: var(--err-bg); border-color: var(--err-border); }
+  .limit-note {
+    margin-top: 12px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--warn);
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+  }
+  .limit-note b { font-weight: 650; }
+  .limit-note code { background: transparent; }
 
   /* ── 结果区 ── */
   .out-head {
@@ -486,12 +498,12 @@
           <label class="field">
             <span class="lbl">read_num <span class="tag">默认 120</span></span>
             <input id="dReadNum" type="number" min="1" step="1" inputmode="numeric" placeholder="不设">
-            <span class="fhelp">120 轮 ≈ 60 分钟（每轮约 30 秒）</span>
+            <span class="fhelp">120 轮 ≈ 60 分钟（每轮约 30 秒）；建议 ≤ 650 轮</span>
           </label>
           <label class="field">
             <span class="lbl">daily_target <span class="tag">可选 · 分钟</span></span>
             <input id="dDailyTarget" type="number" min="0" step="1" inputmode="numeric" placeholder="不设">
-            <span class="fhelp">需账号配 api_key 才生效</span>
+            <span class="fhelp">需账号配 api_key 才生效；建议 ≤ 330 分钟</span>
           </label>
           <label class="field">
             <span class="lbl">pin_book</span>
@@ -501,6 +513,10 @@
             </select>
             <span class="fhelp">true 要求 curl 里带 b / c 字段</span>
           </label>
+        </div>
+
+        <div class="limit-note">
+          <b>GitHub 平台限制：单个 Job 最长运行 6 小时。</b>每轮约 30 秒，<b>720 轮 = 6 小时</b>；定时触发还会随机延迟 0~10 分钟并加上检出/安装依赖等准备时间，实际可读时间不足 6 小时。请勿把轮次或目标设到超过 6 小时：<code>read_num</code> 建议 <b>≤ 650</b>（约 5 小时 25 分），<code>daily_target</code> 建议 <b>≤ 330 分钟</b>（5.5 小时）。超过后 Job 会被 GitHub 强制终止，未完成的轮次不会执行也不会自动续跑。
         </div>
 
         <div class="push-box">
@@ -642,18 +658,22 @@
           <label class="field">
             <span class="lbl">read_num <span class="tag">可选</span></span>
             <input id="readNum" type="number" min="1" step="1" inputmode="numeric" placeholder="继承 defaults">
-            <span class="fhelp">填了则覆盖 defaults</span>
+            <span class="fhelp">填了则覆盖 defaults；建议 ≤ 650 轮（GitHub 单 Job 上限 6 小时）</span>
           </label>
           <label class="field">
             <span class="lbl">daily_target <span class="tag">可选 · 分钟</span></span>
             <input id="dailyTarget" type="number" min="0" step="1" inputmode="numeric" placeholder="不设（默认 0）">
-            <span class="fhelp">填了则覆盖 defaults</span>
+            <span class="fhelp">填了则覆盖 defaults；建议 ≤ 330 分钟</span>
           </label>
           <label class="field">
             <span class="lbl">api_key <span class="tag">可选</span></span>
             <input id="apiKey" type="text" placeholder="wrk-..." autocomplete="off" spellcheck="false">
             <span class="fhelp">仅账号级，不可放 defaults</span>
           </label>
+        </div>
+
+        <div class="limit-note">
+          <b>注意：</b>GitHub Actions 平台限制单个 Job 最长运行 <b>6 小时</b>（每轮约 30 秒，720 轮即 6 小时）。设置 <code>read_num</code> 建议 <b>≤ 650</b>、<code>daily_target</code> 建议 <b>≤ 330 分钟</b>；超过 6 小时的部分不会执行完，Job 会被平台强制终止且不会自动续跑。
         </div>
 
         <div class="push-box">
@@ -740,6 +760,10 @@
   var editingId = null;
   var editBaseline = "";
   var toastTimer = null;
+  // GitHub Actions 托管 Runner 单 Job 最长 6 小时；每轮约 30 秒，720 轮 = 6 小时。
+  // 预留 0~10 分钟启动随机延迟与依赖安装时间后，建议的上限。
+  var ADVISED_READ_NUM = 650;
+  var ADVISED_DAILY_TARGET = 330;
   var $ = function (id) { return document.getElementById(id); };
 
   function toast(text, kind) {
@@ -921,6 +945,12 @@
     }
     if (typeof d.daily_target === "number" && d.daily_target > 0) {
       problems.push("defaults 里设了 daily_target，但 api_key 只能按账号配置；没有 api_key 的账号仍按 read_num 执行。");
+    }
+    if (typeof d.read_num === "number" && d.read_num > ADVISED_READ_NUM) {
+      problems.push("read_num=" + d.read_num + " 超过建议上限 " + ADVISED_READ_NUM + " 轮（约 5 小时 25 分）。GitHub 单 Job 最长 6 小时，超过可能被平台强制终止。");
+    }
+    if (typeof d.daily_target === "number" && d.daily_target > ADVISED_DAILY_TARGET) {
+      problems.push("daily_target=" + d.daily_target + " 分钟超过建议上限 " + ADVISED_DAILY_TARGET + " 分钟（5.5 小时）。GitHub 单 Job 最长 6 小时，超过可能被平台强制终止。");
     }
     return problems.join(" ");
   }
@@ -1181,6 +1211,13 @@
     var effTarget = node.daily_target !== undefined ? node.daily_target : d.daily_target;
     if (typeof effTarget === "number" && effTarget > 0 && !ak) {
       warnings.push("daily_target 已填但该账号没有 api_key，按原脚本语义目标不会生效（仍按 read_num 执行）。");
+    }
+    var effReadNum = node.read_num !== undefined ? node.read_num : d.read_num;
+    if (typeof effReadNum === "number" && effReadNum > ADVISED_READ_NUM) {
+      warnings.push("该账号生效的 read_num=" + effReadNum + " 超过建议上限 " + ADVISED_READ_NUM + " 轮（约 5 小时 25 分）；GitHub 单 Job 最长 6 小时，可能被平台强制终止。");
+    }
+    if (typeof effTarget === "number" && effTarget > ADVISED_DAILY_TARGET) {
+      warnings.push("该账号生效的 daily_target=" + effTarget + " 分钟超过建议上限 " + ADVISED_DAILY_TARGET + " 分钟（5.5 小时）；GitHub 单 Job 最长 6 小时，可能被平台强制终止。");
     }
     return { node: node, warnings: warnings };
   }
