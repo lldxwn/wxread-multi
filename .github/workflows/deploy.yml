@@ -7,8 +7,8 @@ concurrency:
 
 on:
   schedule:
-    # 每天北京时间 03:07（UTC 前一天 19:07），避开 GitHub Actions 整点高峰
-    - cron: '7 19 * * *'
+    # 每天北京时间 02:07（UTC 前一天 18:07），避开 GitHub Actions 整点高峰
+    - cron: '7 18 * * *'
   workflow_dispatch:
     inputs:
       account:
@@ -87,7 +87,6 @@ jobs:
     needs: setup
     if: ${{ needs.setup.outputs.accounts != '' }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:

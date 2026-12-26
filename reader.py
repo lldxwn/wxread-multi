@@ -30,10 +30,12 @@ REQUEST_TIMEOUT = (10, 30)
 SYNCKEY_REPAIR_LIMIT = 3
 SYNCKEY_REPAIR_DELAY = 5
 AUTH_ERROR_CODES = {-2012, -2013}
-# 每轮阅读预计计入 30 秒；每 5 轮校准一次；单次运行最多 240 轮（约 2 小时）
+# 每轮阅读预计计入 30 秒；每 5 轮校准一次。
+# 不设置单次轮次上限，运行时长受 GitHub Actions 单 Job 时长上限约束。
 SECONDS_PER_ROUND = 30
 CHECK_EVERY = 5
-MAX_ROUNDS = 240
+# 固定书籍章节连续失败达到该次数后，降级为“固定书籍 + 随机章节”
+PIN_FALLBACK_AFTER_FAILS = 2
 READ_FAIL_LIMIT = 3
 
 # 从账号 curl body 中沿用设备相关字段，避免所有账号公用同一份模板标识
@@ -44,9 +46,18 @@ class AccountError(RuntimeError):
     """单个账号运行失败（由 runner 统一记录日志并发送失败通知）"""
 
 
+# 与浏览器 encodeURIComponent 保持一致的保留字符：
+# JavaScript 不编码 A-Z a-z 0-9 - _ . ! ~ * ' ( )，Python quote 默认只保留 - _ . ~，
+# 若直接使用 safe=''，sm 等字段里的 ( ) ' ! * 会被多编码，导致签名 s 与前端不一致。
+JS_UNRESERVED_EXTRA = "-_.!~*'()"
+
+
 def encode_data(data):
-    """数据编码"""
-    return '&'.join(f"{k}={urllib.parse.quote(str(data[k]), safe='')}" for k in sorted(data.keys()))
+    """数据编码（对齐前端 encodeURIComponent 的行为）"""
+    return '&'.join(
+        f"{k}={urllib.parse.quote(str(data[k]), safe=JS_UNRESERVED_EXTRA)}"
+        for k in sorted(data.keys())
+    )
 
 
 def cal_hash(input_string):
@@ -187,7 +198,7 @@ def run_reading(cfg, refresh_print=None):
                 today_seconds = None
             else:
                 planned_rounds, remaining = plan_read_rounds(
-                    today_seconds, target_seconds, SECONDS_PER_ROUND, MAX_ROUNDS
+                    today_seconds, target_seconds, SECONDS_PER_ROUND
                 )
             if today_seconds is not None and planned_rounds == 0:
                 message = (
@@ -213,16 +224,24 @@ def run_reading(cfg, refresh_print=None):
                 )
 
     payload = build_initial_payload(cfg)
+    pinned_book_id = payload.get('b', '') if cfg.pin_book else ''
 
     index = 1
     last_time = int(time.time()) - 30
     synckey_repair_attempts = 0
     read_fail_attempts = 0
+    chapter_fail_attempts = 0
+    fallback_random_chapter = False
+    fallback_warning = ""
     logging.info("一共需要阅读 %d 次。", planned_rounds)
 
     while index <= planned_rounds:
         payload.pop('s', None)
-        if not cfg.pin_book:
+        if fallback_random_chapter:
+            # 降级模式：书籍仍固定为 curl 里的 b，章节随机
+            payload['b'] = pinned_book_id
+            payload['c'] = random.choice(chapter)
+        elif not cfg.pin_book:
             payload['b'] = random.choice(book)
             payload['c'] = random.choice(chapter)
         this_time = int(time.time())
@@ -260,6 +279,7 @@ def run_reading(cfg, refresh_print=None):
             if 'synckey' in res_data:
                 synckey_repair_attempts = 0
                 read_fail_attempts = 0
+                chapter_fail_attempts = 0
                 last_time = this_time
                 index += 1
                 time.sleep(30)
@@ -313,19 +333,51 @@ def run_reading(cfg, refresh_print=None):
                 err_code,
                 err_msg,
             )
+            if not res_data:
+                logging.warning(
+                    "read 接口返回空对象（没有 succ/errCode 字段），通常是请求字段与签名不一致；"
+                    "若启用了固定书籍，请检查 curl 的 sm 等字段是否含半角括号、单引号等特殊字符。"
+                )
 
             if err_code in AUTH_ERROR_CODES:
                 logging.warning("检测到登录/鉴权异常，尝试刷新 cookie...")
             else:
                 logging.warning("未识别为已知鉴权错误，保留现有刷新流程尝试恢复...")
 
-            # 固定书籍时，连续失败说明当前书读不了，报错退出；默认逻辑保持原来的重试行为
+            # 固定书籍：非鉴权失败连续达到阈值后，降级为“固定书籍 + 随机章节”；
+            # 降级后或鉴权失败仍连续达到上限则报错退出。
             if cfg.pin_book:
                 read_fail_attempts += 1
-                if read_fail_attempts >= READ_FAIL_LIMIT:
+                if err_code not in AUTH_ERROR_CODES:
+                    chapter_fail_attempts += 1
+                detail = (
+                    "接口返回空响应（无 succ/errCode）"
+                    if not err_code and not err_msg
+                    else f"errCode={err_code}，errMsg={err_msg}"
+                )
+                if (
+                    not fallback_random_chapter
+                    and chapter_fail_attempts >= PIN_FALLBACK_AFTER_FAILS
+                ):
+                    fallback_random_chapter = True
+                    read_fail_attempts = 0
+                    chapter_fail_attempts = 0
+                    fallback_warning = (
+                        f"固定书籍章节连续 {PIN_FALLBACK_AFTER_FAILS} 次读取失败"
+                        f"（{detail}），"
+                        f"已降级为仅固定书籍（b={str(pinned_book_id)[:6]}***）+ 随机章节继续阅读。"
+                    )
+                    logging.warning(fallback_warning)
+                    # 章节相关字段切回通用模板；appId/ps/pc 仍使用账号自己的
+                    for key in ("ci", "co", "sm", "pr"):
+                        payload[key] = data.get(key)
+                    payload['b'] = pinned_book_id
+                    payload['c'] = random.choice(chapter)
+                elif read_fail_attempts >= READ_FAIL_LIMIT:
+                    state = "（已降级为随机章节）" if fallback_random_chapter else ""
                     raise AccountError(
-                        f"已固定书籍，但连续 {READ_FAIL_LIMIT} 次阅读失败"
-                        f"（errCode={err_code}，errMsg={err_msg}），终止运行。"
+                        f"已固定书籍{state}，但连续 {READ_FAIL_LIMIT} 次阅读失败"
+                        f"（{detail}），终止运行。"
                     )
 
             refresh_cookie(cfg)
@@ -351,8 +403,10 @@ def run_reading(cfg, refresh_print=None):
             message += "\n今日仍未达标，可再次运行继续补足。"
     else:
         message = f"微信读书自动阅读完成。\n阅读时长：{done_rounds * 0.5:.1f} 分钟。"
-        if degraded_warning:
-            message += f"\n⚠️ {degraded_warning}"
+
+    warning_parts = [w for w in (degraded_warning, fallback_warning) if w]
+    for warning in warning_parts:
+        message += f"\n⚠️ {warning}"
 
     return {
         "status": "success",
@@ -362,5 +416,5 @@ def run_reading(cfg, refresh_print=None):
         "today_before": today_seconds,
         "today_after": final_today,
         "message": message,
-        "degraded_warning": degraded_warning,
+        "degraded_warning": "\n".join(warning_parts),
     }

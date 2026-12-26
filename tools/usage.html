@@ -536,7 +536,7 @@
     <ul>
       <li>多账号版本不再读取单账号的旧配置，可以把旧的 Secrets（<code>WXREAD_CURL_BASH</code>、<code>WEREAD_API_KEY</code>、<code>PUSH_*</code> 等）和 Variables（<code>READ_NUM</code>、<code>DAILY_TARGET_MINUTES</code>、<code>PIN_BOOK</code>）删掉，避免混淆。</li>
       <li>进 <strong>Actions</strong> 选中对应 workflow → <strong>Run workflow</strong>，先只跑 <code>a1</code> 验证；日志里只应出现账号代号，不应出现 cookie 或整份 JSON。</li>
-      <li>若仓库是 fork 来的，首次需要在 Actions 页面点击启用 workflow，定时任务才会生效。</li>
+      <li>若仓库是 fork 来的，首次需要在 Actions 页面点击启用 workflow，定时任务才会生效；workflow 默认每天北京时间 02:07 定时运行（UTC <code>7 18 * * *</code>），可在 <code>.github/workflows/deploy.yml</code> 调整。</li>
       <li>确认微信读书里的阅读时长确实增加，再开启全量账号。</li>
     </ul>
   </section>
@@ -564,7 +564,7 @@
       <table>
         <thead><tr><th>配置组合</th><th>实际行为</th></tr></thead>
         <tbody>
-          <tr><td><code>daily_target</code> 未设 / 0</td><td>不看 api_key，按 <code>read_num</code> 轮执行；没有“时长封顶”，设多少就跑多少</td></tr>
+          <tr><td><code>daily_target</code> 未设 / 0</td><td>不看 api_key，按 <code>read_num</code> 轮执行；没有“时长封顶”，设多少就跑多少（不设代码轮次上限，受 GitHub 单 Job 最长 6 小时限制）</td></tr>
           <tr><td><code>daily_target &gt; 0</code> 且有有效 <code>api_key</code></td><td>查询今日已读，只补差额；每 5 轮重新校准，达标提前停；此时 <code>read_num</code> 不参与</td></tr>
           <tr><td><code>daily_target &gt; 0</code> 但没有 <code>api_key</code></td><td>按原项目语义：记录警告并回退为 <code>read_num</code> 轮数，<strong>目标不生效</strong></td></tr>
           <tr><td>两个都没设</td><td>脚本默认 <code>read_num=40</code></td></tr>
@@ -576,12 +576,12 @@
     </div>
 
     <h3>关于 api_key 有效期</h3>
-    <p>官方未规定固定有效期，通常长期有效；但修改微信密码、触发安全保护、在设置页重置 key、或平台基于安全原因暂停时都会失效。失效时脚本会因查不到今日已读而报错并推送，届时重新获取 key 替换 JSON 即可——所以<strong>推送要保持开启</strong>，才能及时发现。</p>
+    <p>官方未规定固定有效期，通常长期有效；但修改微信密码、触发安全保护、在设置页重置 key、或平台基于安全原因暂停时都会失效。失效时脚本会自动降级为按 <code>read_num</code> 继续阅读并推送一条 warning，重新获取 key 替换 JSON 即可恢复——所以<strong>推送要保持开启</strong>，才能及时发现。</p>
 
     <h3>pin_book 怎么选</h3>
     <ul>
       <li><code>false</code>（默认）：沿用原脚本随机选书 + 随机章节的逻辑，省心，但可靠性略低。</li>
-      <li><code>true</code>：固定读 curl 里那本书，最稳。要求抓 curl 时就在那本书的阅读页，且 <code>--data-raw</code> 里带 <code>b</code>、<code>c</code>；解析不到会报错并推送。多账号建议每个号都设 <code>true</code>，各读各自真实在读的书，避免所有号读同一本书的关联特征。</li>
+      <li><code>true</code>：固定读 curl 里那本书，最稳。要求抓 curl 时就在那本书的阅读页，且 <code>--data-raw</code> 里带 <code>b</code>、<code>c</code>；解析不到会报错并推送。若固定章节连续 2 次读取失败（非鉴权类错误），脚本会自动降级为“仍读这本书 + 随机章节”，继续完成剩余阅读并推送 warning；降级后仍连续失败 3 次才报错。多账号建议每个号都设 <code>true</code>，各读各自真实在读的书，避免所有号读同一本书的关联特征。</li>
     </ul>
   </section>
 

@@ -18,7 +18,7 @@
 - **失败推送带账号代号**：失败时推送内容带 `[a3]` 这样的代号；成功默认静默，只在 Actions 的 Job Summary 里记录结果；每个 Job 的日志与推送都做了脱敏，不会输出 Cookie、整份 JSON 或推送 Token。
 - **可配置通知策略 `notify`**：顶层 `notify` 支持逐条推送 / 合并成 1 条 / 关闭，按事件级别（`error`、`warning`、`success`）和账号名单过滤，digest 模式可单独指定单渠道汇总推送。
 - **今日时长智能补差**：配置官方 Skill API Key 后查询今日已读，只补差额，每 5 轮校准一次；未配置时沿用 `read_num` 固定次数逻辑（与旧版一致）。
-- **固定书籍（可选）**：`pin_book: true` 时只读 curl 里的书；解析不到 `b/c` 或连续失败会报错并推送。
+- **固定书籍（可选）**：`pin_book: true` 时优先只读 curl 里的书和章节；解析不到 `b/c` 会报错。若章节连续读取失败 2 次（非鉴权类），自动降级为“仍读这本书 + 随机章节”并推送 warning；降级后仍连续失败 3 次才报错。
 - **Cookie 自动续期**：沿用原版 `renewal` 逻辑，每个账号独立维护自己的 Cookie，互不污染。
 - **本地小工具**：`tools/curl2accounts.html` 与 `tools/usage.html`，见下方专门介绍。
 
@@ -240,8 +240,8 @@ JSON 结构与示例（除 `curl` 外全部可选）：
 
 | 配置组合 | 实际行为 |
 | --- | --- |
-| `daily_target` 未设或为 `0` | 不看 `api_key`，按 `read_num` 轮执行；没有“时长封顶”，`read_num` 设多少就跑多少（注意 workflow 单 Job 上限 180 分钟） |
-| `daily_target > 0` 且该账号有 `api_key` | 查询今日已读，只补差额；每 5 轮重新校准，达标提前结束；此时 `read_num` 不参与；单次最多 240 轮（约 2 小时） |
+| `daily_target` 未设或为 `0` | 不看 `api_key`，按 `read_num` 轮执行；没有“时长封顶”，`read_num` 设多少就跑多少（代码不设轮次上限，实际受 GitHub 单 Job 6 小时硬上限约束） |
+| `daily_target > 0` 且该账号有 `api_key` | 查询今日已读，只补差额；每 5 轮重新校准，达标提前结束；此时 `read_num` 不参与；代码不设轮次上限，受 GitHub 单 Job 6 小时硬上限约束 |
 | `daily_target > 0`、有 `api_key`，但查询失败（Key 失效/过期/网络异常） | 记 warning 并发一条提醒推送，**本次降级为按 `read_num` 固定轮数继续阅读**，不再校准、不判断目标是否达标；其余账号不受影响 |
 | `daily_target > 0` 但没有 `api_key` | 记 warning，回退为 `read_num` 固定轮数，目标不生效 |
 | 只配 `api_key`，`daily_target` 为 0 | 不查询官方接口，行为与不配 `api_key` 完全一致 |
@@ -249,7 +249,7 @@ JSON 结构与示例（除 `curl` 外全部可选）：
 
 **关于 `api_key` 有效期**：官方未规定固定到期时间，通常长期有效；但修改微信密码、触发安全保护、在设置页重置 Key / 撤销授权、或平台基于安全原因暂停时会失效。失效后，脚本在启动查询今日时长失败时会**降级按 `read_num` 执行本次阅读**，并推送一条带账号代号的 ⚠️ 提醒（日志里也会出现 warning），阅读不会中断；重新获取 Key 后替换 JSON 中对应账号的 `api_key` 即可恢复正常的目标补差逻辑。想靠 `daily_target` 精确控制时长，`api_key` 必须配置，否则目标不会生效。
 
-**`pin_book` 说明**：默认 `false` 走原随机书籍/章节逻辑；设为 `true` 后每次请求使用该账号 curl 里的 `b`、`c` 等字段。若 curl 解析不到 `b/c`，启动即报错推送；固定书目连续 3 次阅读失败也会报错推送。多账号建议每个号都设为 `true` 并各自绑定真实在读的书，避免所有账号都读同一本书。
+**`pin_book` 说明**：默认 `false` 走原随机书籍/章节逻辑；设为 `true` 后每次请求使用该账号 curl 里的 `b`、`c` 等字段。若 curl 解析不到 `b/c`，启动即报错推送。**章节降级**：固定书籍读取时，非鉴权类失败（如返回空对象）连续 2 次仍失败，会自动降级为“仍固定 curl 里的书 `b` + 随机章节”，继续完成剩余轮次并推送一条 `warning`；`-2012/-2013` 鉴权错误仍走刷新 Cookie 重试，不触发降级；降级后仍连续失败 3 次才报错。多账号建议每个号都设为 `true` 并各自绑定真实在读的书，避免所有账号都读同一本书。
 
 ### 4. 写入 GitHub Secret
 
@@ -283,10 +283,10 @@ gh secret set WXREAD_ACCOUNTS_JSON --repo <owner>/<repo> < accounts.json
 
 ### 6. 运行机制与限制
 
-- **定时**：每天北京时间 03:07（workflow 里是 UTC `7 19 * * *`）；GitHub 定时触发在高峰期可能有几分钟到几十分钟延迟，属于正常现象。需要改时间时改 `.github/workflows/deploy.yml` 里的 cron（UTC = 北京时间 − 8 小时）。
+- **定时**：每天北京时间 02:07（workflow 里是 UTC `7 18 * * *`）；GitHub 定时触发在高峰期可能有几分钟到几十分钟延迟，属于正常现象。需要改时间时改 `.github/workflows/deploy.yml` 里的 cron（UTC = 北京时间 − 8 小时）。
 - **矩阵**：`setup` Job 用 Python 读取 Secret，校验 JSON 与账号代号，输出带引号、逗号分隔的账号列表与 `notify_mode`（全程不打印 Secret）；`run` Job 用 `fromJSON(format('[{0}]', ...))` 还原为数组生成矩阵，每个账号一个独立 Job。账号列表输出不带 `[` `]`，是因为 GitHub 会把含方括号的 Job output 判定为可能包含 Secret 并丢弃，导致整个矩阵被静默跳过。
 - **启动错峰**：定时触发时每个 Job 会在执行前随机 `sleep 0~600` 秒（`START_JITTER_SECONDS`），避免同一秒一起请求；手动触发不延迟。
-- **超时与失败隔离**：`fail-fast: false`，单账号失败不影响其他账号；`timeout-minutes: 180`，够 1 小时目标 + 最多 10 分钟延迟 + 收尾；GitHub 单 Job 硬上限为 6 小时。
+- **超时与失败隔离**：`fail-fast: false`，单账号失败不影响其他账号；项目**不设置**自定义 `timeout-minutes` 与代码轮次上限，直接使用 GitHub 平台默认上限（当前单 Job 最长 6 小时）。若单次任务超过平台上限，Job 会被强制终止，未完成轮次不会自动续跑；GitHub 以后调整平台上限时项目会自动跟随，无需改代码。
 - **并发**：`concurrency` 使用 workflow 名分组且 `cancel-in-progress: false`，重叠触发会排队而不是互相取消。GitHub Free 账户最多同时运行 20 个 Job、单次 workflow 最多 256 个矩阵 Job，所以 7 个账号完全无压力。
 - **推送策略**：默认**成功静默，失败立即推送**（标题和正文都带 `[aN]` 前缀与错误原因）；推哪些级别 / 账号、逐条还是合并由 `notify` 控制（见「通知策略 `notify`」）。推送重试已缩短为 2 次、间隔 5 秒，不会像原版（5 次 × 180~360 秒）那样把 Job 拖到超时；推送失败本身不影响任务退出码。
 - **汇总 Job**：仅当 `notify.mode=digest` 时运行。各账号把事件写入 `notify-events/<账号>.json` 并上传临时 artifact（保留 1 天），`digest` Job 下载全部事件、过滤后用 `digest.py` 发送一条汇总；`per_account` / `off` 模式下该 Job 自动跳过。若某个应运行的账号没有上传事件，`digest` 会为该账号补一条失败事件、输出 `账号事件缺失` 错误并将工作流标记为失败，避免“任务没跑却显示成功”。
@@ -472,6 +472,8 @@ python run_account.py --accounts-file accounts.json --all
   先看是否有“已降级为按 read_num 执行”的 ⚠️ 推送或日志 warning：这通常说明该账号的 `api_key` 已失效，本次只按 `read_num` 跑了（不会中途校准）；重新获取 Key 并更新 JSON 即可恢复。若从未配置 `api_key`，则按原项目语义只按 `read_num` 执行。
 - **配置了 `pin_book: true` 但启动报错**
   curl 的 `--data-raw` 里没有 `b` / `c`，或抓包时不在目标书页面。回到那本书的阅读页重新翻页抓 `read` 请求。
+- **收到“固定书籍章节连续 2 次读取失败，已降级为随机章节”的警告**
+  说明固定章节暂时读不了（例如章节字段失效、接口返回空对象且两次重试仍失败），但书仍固定为 curl 里的 `b`，脚本已自动改用随机章节继续完成剩余阅读；这是 warning 提醒，不是账号失败。降级后仍连续失败 3 次才会报错。
 - **推送没收到 / 推送 Token 泄露风险**
   先看日志里是否有 `push 配置无效` 或 `推送失败` 的 warning；检查 token、chat_id 或渠道设置。代码已避免在日志里输出完整推送 URL / Token；若你自己在别处（群聊、在线工具）粘贴过含 Token 或 Cookie 的内容，请重新生成 / 重置。
 - **配了 `notify.mode=digest` 一直没收到汇总消息？**
@@ -485,7 +487,7 @@ python run_account.py --accounts-file accounts.json --all
 
 ## 版本与更新日志
 
-当前版本：**v1.1.3**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
+当前版本：**v1.1.4**（以 [`VERSION`](VERSION) 为准）。完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)，历史版本见 [GitHub Releases](https://github.com/lldxwn/wxread-multi/releases)。
 
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)：
 
@@ -495,7 +497,7 @@ python run_account.py --accounts-file accounts.json --all
 | 向后兼容的新功能 | 次版本号 +1 | `1.0.0 → 1.1.0` |
 | 修复、文档与工具小改动 | 修订号 +1 | `1.0.0 → 1.0.1` |
 
-每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.1.3`，便于确认当前跑的是哪个版本。
+每次发版的同步项：根目录 `VERSION`、`CHANGELOG.md`、Git tag 与 GitHub Release、README 顶部版本徽章。运行时日志开头和 Actions 的 Job Summary 底部也会打印 `wxread-multi v1.1.4`，便于确认当前跑的是哪个版本。
 
 升级已有部署只需把仓库更新到新版本（`git pull` 或重新下载源码），配置 Secret 不需要跟着改，除非更新日志里特别说明。
 

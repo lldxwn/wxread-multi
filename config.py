@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 from dataclasses import dataclass, field
 
 # 内置默认值（账号字段与 defaults 都没配置时使用）
@@ -182,6 +183,22 @@ def extract_curl_body(curl_command):
     """
     if not curl_command:
         return {}
+
+    # 优先用 shlex 按 shell 规则拆参数：DevTools 复制出的 bash 单引号字符串里，
+    # 若正文含英文单引号会被转义为 '\''，正则会在该处提前截断导致 ps/pc 等字段丢失。
+    try:
+        tokens = shlex.split(curl_command)
+    except ValueError:
+        tokens = []
+    for index, token in enumerate(tokens):
+        if token in ("--data-raw", "--data", "--data-binary", "-d") and index + 1 < len(tokens):
+            try:
+                body = json.loads(tokens[index + 1])
+            except json.JSONDecodeError:
+                break
+            if isinstance(body, dict):
+                return body
+            break
 
     patterns = (
         r"--data-raw\s+\$?'([^']*)'",
